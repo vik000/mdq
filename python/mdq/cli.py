@@ -77,7 +77,7 @@ def _parser() -> argparse.ArgumentParser:
             c.add_argument("--valuation", metavar="TIME", help="FX valuation time (ISO 8601 with offset)")
         if name == "build":
             c.add_argument("-o", "--output", metavar="FILE", help="write the Markdown here instead of stdout")
-            c.add_argument("--profile", choices=("commonmark", "gfm"), default="commonmark")
+            c.add_argument("--profile", choices=("commonmark", "gfm", "rich"), default="commonmark")
             c.add_argument("--calc-blocks", choices=("remove", "keep"), default="remove")
             c.add_argument("--allow-plaintext", action="store_true",
                            help="allow plaintext output of an encrypted package")

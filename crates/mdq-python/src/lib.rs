@@ -1786,6 +1786,14 @@ fn calc_value_dict<'py>(py: Python<'py>, r: &mdq_core::calc::eval::EvalResult, d
     d.set_item("unit", unit)?;
     d.set_item("currency", currency)?;
     d.set_item("display", mdq_core::calc::render::render_value(&r.value))?;
+    // FX provenance (F15): the observations applied by `to <currency>` on this line, rate as a Decimal.
+    let used = PyList::empty(py);
+    for o in &r.observations {
+        let od = obs_dict(py, o)?;
+        od.set_item("rate", decimal_cls.call1((o.rate.to_canonical(),))?)?;
+        used.append(od)?;
+    }
+    d.set_item("observations", used)?;
     Ok(d)
 }
 

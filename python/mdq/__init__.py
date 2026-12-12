@@ -4,12 +4,14 @@ from mdq._native import (AmbiguousReferenceError, CalcError, DuplicateIdError, I
                          SecurityDeniedError, SourceError, SourceFetchFailedError, SourceInvalidError, SourceTypeError,
                          SourceUnresolvedError, UndefinedVariableError, UnresolvedReferenceError,
                          UnsupportedFeatureError, version_info)
-from mdq._api import (CalcBlock, CalcValue, DeclaredValue, DirectoryFS, Evaluation, MemoryFS, PackageFS, Result,
-                      SourceDeclaration, compile, evaluate, test_source, validate_sources)
+from mdq._api import (CalcBlock, CalcValue, DeclaredValue, DirectoryFS, Evaluation, MemoryFS, Observation, PackageFS,
+                      Result, SourceDeclaration, Unit, UnitCatalogue, compile, evaluate, test_source, unit_catalogue,
+                      validate_sources)
 
 __version__: str = version_info()["package"]
 __all__ = ["MdqError", "version_info", "__version__", "compile", "evaluate", "MemoryFS", "DirectoryFS",
-           "Result", "Evaluation", "CalcBlock", "CalcValue", "DeclaredValue",
+           "Result", "Evaluation", "CalcBlock", "CalcValue", "DeclaredValue", "Observation", "Unit", "UnitCatalogue",
+           "unit_catalogue",
            "PackageFS", "SourceDeclaration", "validate_sources", "test_source",
            "ReferenceFailure", "SourceError", "UndefinedVariableError", "MetadataError", "InvalidSyntaxError",
            "UnsupportedFeatureError", "SecurityDeniedError", "CalcError", "ResourceLimitError", "MissingImportError",

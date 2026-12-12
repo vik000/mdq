@@ -27,7 +27,8 @@ class Readable(Protocol):
     def read(self, path: str) -> Optional[Union[str, bytes]]: ...
 
 __all__ = ["MemoryFS", "DirectoryFS", "PackageFS", "Readable", "FileSystem", "Entry", "Transport", "JsonDict", "CalcValue", "CalcBlock", "DeclaredValue", "SourceDeclaration",
-           "Result", "Evaluation", "compile", "evaluate", "validate_sources", "test_source"]
+           "Observation", "Unit", "UnitCatalogue", "Result", "Evaluation", "compile", "evaluate", "validate_sources",
+           "test_source", "unit_catalogue"]
 
 
 class MemoryFS:
@@ -102,6 +103,19 @@ class PackageFS:
 
 
 @dataclass(frozen=True)
+class Observation:
+    """A host-supplied exchange-rate observation, as applied by a `to <currency>` conversion (F15 provenance).
+    `from_currency`/`to_currency` because `from` is a Python keyword."""
+    id: Optional[str]
+    from_currency: str
+    to_currency: str
+    rate: Decimal
+    observed_at: str  # exactly as supplied
+    provider: str
+    market: Optional[str]
+
+
+@dataclass(frozen=True)
 class CalcValue:
     name: str
     line: int
@@ -111,6 +125,34 @@ class CalcValue:
     unit: Optional[str]
     currency: Optional[str]
     display: str
+    # Observations applied by `to <currency>` on this line (empty when the line converts no currency).
+    observations: Tuple[Observation, ...] = ()
+
+
+@dataclass(frozen=True)
+class Unit:
+    """One unit of the canonical catalogue (spec/units.tsv). `scale`/`offset` are exact (a decimal or `n/d`)."""
+    symbol: str
+    name: str
+    category: str
+    dimension: str
+    base_unit: str
+    kind: str  # "linear" | "absolute_temperature" | "difference"
+    scale: str
+    offset: str
+
+
+@dataclass(frozen=True)
+class UnitCatalogue:
+    version: str
+    units: Tuple[Unit, ...]
+
+    def get(self, symbol: str) -> Optional[Unit]:
+        """The unit with this exact (case-sensitive) symbol, or None."""
+        for u in self.units:
+            if u.symbol == symbol:
+                return u
+        return None
 
 
 @dataclass(frozen=True)
@@ -226,8 +268,27 @@ def _values(raw: List[JsonDict]) -> Tuple[DeclaredValue, ...]:
     return tuple(DeclaredValue(**v) for v in raw)
 
 
+def _observation(o: JsonDict) -> Observation:
+    return Observation(o["id"], o["from"], o["to"], o["rate"], o["observed_at"], o["provider"], o["market"])
+
+
+def _calc_value(v: JsonDict) -> CalcValue:
+    obs = tuple(_observation(o) for o in v.pop("observations"))
+    return CalcValue(**v, observations=obs)
+
+
 def _blocks(raw: List[JsonDict]) -> Tuple[CalcBlock, ...]:
-    return tuple(CalcBlock(b["path"], b["line"], b["source"], tuple(CalcValue(**v) for v in b["results"])) for b in raw)
+    return tuple(CalcBlock(b["path"], b["line"], b["source"], tuple(_calc_value(dict(v)) for v in b["results"]))
+                 for b in raw)
+
+
+def unit_catalogue() -> UnitCatalogue:
+    """The canonical unit catalogue this build evaluates with, and its version (also in `version_info()`).
+    Hosts show units with it; the library never reads it from disk at run time."""
+    from mdq._native import version_info
+    units = tuple(Unit(u["symbol"], u["name"], u["category"], u["dimension"], u["base_unit"], u["kind"], u["scale"],
+                       u["offset"]) for u in _i.unit_table())
+    return UnitCatalogue(version_info()["unit_catalogue"], units)
 
 
 def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[Mapping[str, Any]] = None, profile: str = "commonmark",

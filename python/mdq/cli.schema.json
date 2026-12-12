@@ -43,13 +43,27 @@
     },
     "calcValue": {
       "type": "object",
-      "required": ["name", "line", "column", "type", "value", "unit", "currency", "display"],
+      "required": ["name", "line", "column", "type", "value", "unit", "currency", "display", "observations"],
       "properties": {
         "name": {"type": "string"}, "line": {"type": "integer"}, "column": {"type": "integer"},
         "type": {"enum": ["decimal", "quantity", "money"]},
         "value": {"$ref": "#/$defs/decimal"},
         "unit": {"type": ["string", "null"]}, "currency": {"type": ["string", "null"]},
-        "display": {"type": "string"}
+        "display": {"type": "string"},
+        "observations": {"type": "array", "items": {"$ref": "#/$defs/observation"}}
+      },
+      "additionalProperties": false
+    },
+    "observation": {
+      "description": "An FX observation applied by a `to <currency>` conversion on that line (E8.1e provenance).",
+      "type": "object",
+      "required": ["id", "from_currency", "to_currency", "rate", "observed_at", "provider", "market"],
+      "properties": {
+        "id": {"type": ["string", "null"]},
+        "from_currency": {"type": "string"}, "to_currency": {"type": "string"},
+        "rate": {"$ref": "#/$defs/decimal"},
+        "observed_at": {"type": "string"}, "provider": {"type": "string"},
+        "market": {"type": ["string", "null"]}
       },
       "additionalProperties": false
     },

@@ -391,6 +391,19 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
   (MDQ_UNSUPPORTED_FEATURE: later passes would read it as a reference) is refused.
 - Attribute values have no `\{{` escape, so an attribute cannot hold a literal well-formed `{{name}}`.
 
+## E8.1e calc provenance and unit catalogue in the public API (for mdq_reader R4)
+**Decisions**
+- `CalcValue.observations`: the FX observations a `to <currency>` conversion applied on that line (F15
+  provenance), as `mdq.Observation(id, from_currency, to_currency, rate: Decimal, observed_at, provider, market)`.
+  `from_currency`/`to_currency` because `from` is a Python keyword; `observed_at` is kept exactly as supplied.
+  Default `()`, so existing `CalcValue(...)` calls still work. Only the converting line carries it: a later
+  line using the converted amount has `()` (the core already tracked it per line, E1.6).
+- `mdq.unit_catalogue() -> UnitCatalogue(version, units)`: the compiled-in catalogue in spec/units.tsv order
+  (`Unit(symbol, name, category, dimension, base_unit, kind, scale, offset)`, scale/offset as exact text) and
+  `UnitCatalogue.get(symbol)` (case-sensitive). Hosts can show unit names and the catalogue version (F14)
+  without `mdq._internal`. Python wrapper over the existing `unit_table` hook; no new Rust logic.
+- CLI JSON (schema 0.1): every calc value gains `observations` (additive); the 02-calc transcript was re-recorded.
+
 ## Earlier, still open
 - G16 ISO 4217 vs any 3 capitals.
 - G24 / G25 offered for veto.

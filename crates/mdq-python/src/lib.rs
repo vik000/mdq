@@ -862,7 +862,7 @@ fn export_markdown(
     first_line: u32,
 ) -> PyResult<String> {
     let profile = export::Profile::parse(profile)
-        .ok_or_else(|| PyValueError::new_err("profile must be 'commonmark' or 'gfm'"))?;
+        .ok_or_else(|| PyValueError::new_err("profile must be 'commonmark', 'gfm' or 'rich'"))?;
     let mut v = Vec::new();
     for (f, t) in bibs.unwrap_or_default() {
         v.push((parse_format(&f)?, t));
@@ -1823,7 +1823,7 @@ fn compile_document<'py>(
         py,
         fx::FxContext::from_parts(&observations.unwrap_or_default(), valuation.as_deref(), market.as_deref(), &pins.unwrap_or_default()),
     )?;
-    let prof = export::Profile::parse(profile).ok_or_else(|| PyValueError::new_err("profile must be 'commonmark' or 'gfm'"))?;
+    let prof = export::Profile::parse(profile).ok_or_else(|| PyValueError::new_err("profile must be 'commonmark', 'gfm' or 'rich'"))?;
     let inputs_yaml = match inputs {
         None => yaml::Yaml::Map(Vec::new()),
         Some(o) if o.is_none() => yaml::Yaml::Map(Vec::new()),

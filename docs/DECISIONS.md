@@ -353,6 +353,21 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
 **Open**
 - Block-ID markers `^id` and wiki links `[[x]]` are left untouched; decide in E8.1 (`compile`).
 
+## E5.5 export profile `rich` (G41b)
+**Decisions**
+- Asked for by mdq_reader R3: `compile` applies every rich fallback, so a host that renders details, columns,
+  callouts and highlights itself could not see them. `rich` = `gfm` without the details, columns, generic,
+  callout and highlight fallbacks; maths kept as in `gfm`.
+- Unchanged in `rich`: every validation error (unknown callout type, container without handler, live
+  variables, embeds, unevaluated `if`/`for`), citations resolved with `## References`, footnote check, TOC.
+- The highlight-next-to-emphasis error is not raised in `rich`: it exists only because the fallback removes
+  `==`, which `rich` does not do.
+- A details title is not a heading in `rich`, so it is not in the TOC (it is in `gfm`, as a heading).
+
+**Open**
+- Generic optional containers keep their fences and attributes; the host decides how to show them (the spec's
+  "MAY preserve body as Markdown with a warning" is the `gfm` behaviour).
+
 ## Earlier, still open
 - G16 ISO 4217 vs any 3 capitals.
 - G24 / G25 offered for veto.

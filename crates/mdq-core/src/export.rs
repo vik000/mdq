@@ -1,6 +1,12 @@
 //! `export_markdown`: evaluated document body to portable Markdown (spec sections 7 and 9; G41 in
 //! docs/TEST_PLAN.md). Pipeline: details, columns, generic containers, callouts, highlights,
 //! citations, maths (profile `commonmark` only), footnote check, TOC.
+//!
+//! Profile `rich` (for hosts that render MDQ's rich constructs themselves, such as a reader app) is
+//! `gfm` without the rich-construct fallbacks: `:::details`, `:::columns`/`::::column`, optional
+//! generic containers, `> [!TYPE]` callouts, `==highlights==` and `$` maths are kept as written.
+//! Everything else is the same: all validation (unknown callout type, unhandled container, live
+//! variables, embeds), citations resolved with the bibliography, footnote check, TOC.
 
 use crate::blocks::{line_bounds, parse, Kind};
 use crate::cite::{citation_resolve, Format};
@@ -21,6 +27,8 @@ const MAX_INPUT: usize = 16 * 1024 * 1024;
 pub enum Profile {
     CommonMark,
     Gfm,
+    /// `gfm` that keeps rich constructs as written (see the module comment).
+    Rich,
 }
 
 impl Profile {
@@ -28,6 +36,7 @@ impl Profile {
         match s {
             "commonmark" => Some(Profile::CommonMark),
             "gfm" => Some(Profile::Gfm),
+            "rich" => Some(Profile::Rich),
             _ => None,
         }
     }
@@ -91,18 +100,24 @@ pub fn export_markdown(text: &str, profile: Profile, bibs: &[(Format, String)], 
     check_containers(&container_parse(text, first_line)?)?;
     // error pass on the original text, so diagnostics carry original line numbers
     callout_fallback(text, first_line)?;
-    highlight_fallback(text, first_line)?;
+    if profile != Profile::Rich {
+        // only an error when the delimiters are removed
+        highlight_fallback(text, first_line)?;
+    }
     if profile == Profile::CommonMark {
         math_fallback(text, first_line)?;
     }
     citation_resolve(text, bibs, first_line)?;
     footnote_check(text, first_line)?;
     toc_build_reserved(text, first_line, reserved)?;
-    let mut t = details_fallback(text, first_line)?;
-    t = columns_fallback(&t, first_line)?;
-    t = generic_fallback(&t, first_line)?;
-    t = callout_fallback(&t, first_line)?;
-    t = highlight_fallback(&t, first_line)?;
+    let mut t = text.to_string();
+    if profile != Profile::Rich {
+        t = details_fallback(&t, first_line)?;
+        t = columns_fallback(&t, first_line)?;
+        t = generic_fallback(&t, first_line)?;
+        t = callout_fallback(&t, first_line)?;
+        t = highlight_fallback(&t, first_line)?;
+    }
     t = citation_resolve(&t, bibs, first_line)?;
     if profile == Profile::CommonMark {
         t = math_fallback(&t, first_line)?;

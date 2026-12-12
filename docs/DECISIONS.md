@@ -368,6 +368,29 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
 - Generic optional containers keep their fences and attributes; the host decides how to show them (the spec's
   "MAY preserve body as Markdown with a warning" is the `gfm` behaviour).
 
+## E3.4b variables in container attributes (G31a, revises G31)
+**Decisions**
+- Bug from mdq_reader R3: `:::details {title="{{x}}"}` failed with MDQ_UNDEFINED_VARIABLE although `x` was
+  defined. G31 kept attribute values literal, so `{{x}}` reached compile's second (calc-only) pass, which
+  did not know `x`.
+- The spec only covers inline text (section 4). Victor decided (2026-12-12): attribute values of kept
+  containers (everything except `if`/`for`) ARE interpolated, with the same scope as the body (loop
+  variables included). `if`/`for` attributes hold names and are unchanged.
+- Attribute values are data, not Markdown: the variable's text is inserted unescaped, then `"` and `\` are
+  escaped for the attribute. A consumer that writes Markdown escapes it (the details fallback already does).
+- An opener without references stays byte-identical. With references, the attribute list is rewritten as
+  `{k="v" k2="v2"}`; text before `{` and after `}` is kept.
+- Errors point at the container line and the column of `{`: undefined MDQ_UNDEFINED_VARIABLE, malformed
+  `{{` MDQ_INVALID_SYNTAX, list/map MDQ_UNSUPPORTED_FEATURE.
+- The existing E3.4 test that expected `{k="{{a}}"}` to stay literal was changed to expect `{k="1"}`.
+
+**Open (offered for veto)**
+- `{{calc.*}}` in an attribute is MDQ_UNSUPPORTED_FEATURE (calc results do not exist yet in that pass;
+  the same rule as for `:::if`/`:::for`).
+- A variable whose text has control characters (MDQ_INVALID_SYNTAX: it would break the fence line) or `{{`
+  (MDQ_UNSUPPORTED_FEATURE: later passes would read it as a reference) is refused.
+- Attribute values have no `\{{` escape, so an attribute cannot hold a literal well-formed `{{name}}`.
+
 ## Earlier, still open
 - G16 ISO 4217 vs any 3 capitals.
 - G24 / G25 offered for veto.

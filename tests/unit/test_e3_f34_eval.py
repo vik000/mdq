@@ -172,7 +172,7 @@ def test_other_containers_are_kept_with_evaluated_bodies():
     src = (':::columns\n::::column {w="1"}\nA {{a}}\n::::\n::::column\n:::::if {var="a" equals="1"}\nB\n:::::\n::::\n'
            ':::\n:::vendor.x {k="{{a}}"}\nbody\n:::\n')
     assert run(src, a=1) == (':::columns\n::::column {w="1"}\nA 1\n::::\n::::column\nB\n::::\n'
-                             ':::\n:::vendor.x {k="{{a}}"}\nbody\n:::\n')
+                             ':::\n:::vendor.x {k="1"}\nbody\n:::\n')  # G31a: attribute values are interpolated
 
 
 def test_code_in_bodies_stays_literal():

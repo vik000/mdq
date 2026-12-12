@@ -382,6 +382,42 @@ impl<'t> Ev<'t> {
         }
     }
 
+    /// The opener line of a kept container (not `if`/`for`). Written verbatim unless an
+    /// attribute value holds a `{{name}}` reference (G31a): then the attribute list is rewritten
+    /// in canonical form (`{k="v" k2="v2"}`, quote and backslash escaped) with the references
+    /// interpolated; the text before `{` and after `}` (line ending included) is kept.
+    fn opener(&self, n: &Container, scope: &Scope) -> Res<String> {
+        let head = &self.c[n.start..n.body_start];
+        if !n.attrs.iter().any(|(_, v)| v.contains("{{")) {
+            return Ok(head.iter().collect());
+        }
+        // The first `{` of the opener starts the attribute list (names cannot contain `{`), and
+        // values cannot contain a raw newline, so the last `}` on the line ends it.
+        let open = head.iter().position(|&ch| ch == '{').unwrap_or(0);
+        let close = head.iter().rposition(|&ch| ch == '}').unwrap_or(open);
+        let column = open as u32 + 1;
+        let mut out: String = head[..open].iter().collect();
+        out.push('{');
+        for (idx, (k, v)) in n.attrs.iter().enumerate() {
+            let val = vars::interpolate_attr(v, scope, n.line, column)?;
+            if idx > 0 {
+                out.push(' ');
+            }
+            out.push_str(k);
+            out.push_str("=\"");
+            for ch in val.chars() {
+                if ch == '"' || ch == '\\' {
+                    out.push('\\');
+                }
+                out.push(ch);
+            }
+            out.push('"');
+        }
+        out.push('}');
+        out.extend(head[close + 1..].iter());
+        Ok(out)
+    }
+
     fn node<'v>(&mut self, n: &Container, scope: &mut Scope<'v>, out: &mut String) -> Res<()> {
         if n.name == "if" {
             let a = self.check(n, &["var", "equals"])?;
@@ -431,7 +467,7 @@ impl<'t> Ev<'t> {
                 r?;
             }
         } else {
-            let head: String = self.c[n.start..n.body_start].iter().collect();
+            let head = self.opener(n, scope)?;
             self.put(out, &head)?;
             self.range(n.body_start, n.body_end, &n.children, scope, out)?;
             let tail: String = self.c[n.body_end..n.end].iter().collect();

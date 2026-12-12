@@ -562,6 +562,17 @@ fn interpolate(py: Python<'_>, text: &str, variables: &Bound<'_, PyAny>, first_l
     wrap(py, vars::interpolate(text, &y, first_line))
 }
 
+/// One container attribute value with its `{{name}}` references filled in (G31a).
+#[pyfunction]
+#[pyo3(signature = (value, variables, line=1, column=1))]
+fn attr_interpolate(py: Python<'_>, value: &str, variables: &Bound<'_, PyAny>, line: u32, column: u32) -> PyResult<String> {
+    if !variables.is_instance_of::<PyDict>() {
+        return Err(PyTypeError::new_err("variables must be a dict"));
+    }
+    let y = py_to_yaml(py, variables, 0)?;
+    wrap(py, vars::interpolate_attr(value, &vars::Scope::new(&y), line, column))
+}
+
 #[pyfunction]
 fn md_regions<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let leaves = wrap(py, mdq_core::blocks::regions(text))?;
@@ -2106,6 +2117,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(var_format_scalar, &internal)?)?;
     internal.add_function(wrap_pyfunction!(md_escape_inline, &internal)?)?;
     internal.add_function(wrap_pyfunction!(interpolate, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(attr_interpolate, &internal)?)?;
     internal.add_function(wrap_pyfunction!(md_regions, &internal)?)?;
     internal.add_function(wrap_pyfunction!(directive_scan, &internal)?)?;
     internal.add_function(wrap_pyfunction!(generic_fallback, &internal)?)?;

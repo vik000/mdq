@@ -3,7 +3,7 @@
 Updated with every commit. Estimates are in sessions (one session = one feature cycle: Rust, tests, docs,
 commit message; about 25–40 minutes at the measured pace), rough, about ±50%. Feature definitions and tests: `docs/TEST_PLAN.md` section 4.
 
-**Last update:** E5.5 export profile `rich` (5713 passed). Before that: examples (8 projects, 19 recorded transcripts) and a generated cheatsheet built (5698 passed); CI paused (3.10-3.13 green locally, 3.9 stubtest issue).
+**Last update:** E3.4b variables in container attributes, e.g. `:::details {title="{{x}}"}` (G31a, found by mdq_reader R3; 5752 passed). Before that: E5.5 export profile `rich` (5713 passed). Before that: examples (8 projects, 19 recorded transcripts) and a generated cheatsheet built (5698 passed); CI paused (3.10-3.13 green locally, 3.9 stubtest issue).
 
 ## Status
 
@@ -12,7 +12,7 @@ commit message; about 25–40 minutes at the measured pace), rough, about ±50%.
 | 0 Foundations | done | scaffold, versions, diagnostics, panic watchdog | 88d6173 | 0 |
 | 1 Calc (F11–F15) | done | E1.1–E1.7 decimal, units, lexer, parser, evaluator, FX, rendering | 88d6173 (E1.1–E1.5), e2f5aa1, 95c7f90 | 0 |
 | 2 Metadata and variables | done | E2.1 frontmatter, E2.2 YAML, E2.3 merge/cascade, E2.4 interpolation and escaping | 8962058, 1d797a0, a4cfc4b, 6f26fe2 | 0 |
-| 3 Structure and containers | done | E3.1 UTF-8 ✔ (59509ac), E3.2 block parser and directive scan ✔ (2a00403), E3.3 `attrs_parse`/`container_parse` ✔ (ae0f097), E3.4 `container_eval` ✔ (d06c11c) | | 0 |
+| 3 Structure and containers | done | E3.1 UTF-8 ✔ (59509ac), E3.2 block parser and directive scan ✔ (2a00403), E3.3 `attrs_parse`/`container_parse` ✔ (ae0f097), E3.4 `container_eval` ✔ (d06c11c), E3.4b attribute interpolation ✔ | | 0 |
 | Build | done | Rust of E1.6–E3.2 compiles; all tests pass | | 0 |
 | 4 Composition and references (F04–F07) | done | E4.1 paths and confinement ✔, E4.2 heading text/slugs/dedupe ✔, E4.3 block IDs and `resolve_ref` ✔, E4.4 import expansion ✔, E4.5 link rebasing ✔ | | 0 |
 | 5 Rich features and export (F10, F23) | done | E5.1 highlight/callout/details/columns ✔, E5.2a math/footnotes ✔ (fixes: fixed point 1f8c87b, backticks 3544e4b), E5.2b citations ✔, E5.3 TOC ✔, E5.4 `export_markdown` ✔, E5.5 export profile `rich` (for mdq_reader R3) ✔ | | 0 |
@@ -38,6 +38,7 @@ Measured pace: 30 commits on 2026-11-13 between 10:27 and 22:28, i.e. one featur
 - E5.2a (G38): maths overlapping a code span (`` $`$` ``): Pandoc vs CommonMark, which wins? Current: maths (strict xfail)
 - E7.3 (G49): RustCrypto primitives + own age format, host-supplied randomness, X25519 + passphrase (scrypt cap log2 N <= 20), explicit decrypt API: offered for veto
 - E8.1a (G50): paragraphs merge across removed `:::if`/`:::for` fences; insert a blank line (loop-built lists become loose) or not? Strict xfail
+- E3.4b (G31a): `{{calc.*}}` in a container attribute is refused (MDQ_UNSUPPORTED_FEATURE), and so is a variable whose text contains `{{` or control characters; attribute values have no `\{{` escape: offered for veto
 - E8.1a: G26 escaper turns `7.5` / `-1.5` at a line start into `7\.5` / `\-1.5` (renders the same); narrow it to real list markers?
 - E8.1a (G50): calc order, `document.*`/`variables` scope, imported frontmatter ignored, calc in quotes/lists refused: offered for veto
 - G57: reference links, `<a id>` block anchors, absent targets link the file, slug reservation: offered for veto (heading anchors stay implicit 3.1 slugs)

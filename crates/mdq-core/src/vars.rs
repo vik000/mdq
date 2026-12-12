@@ -684,6 +684,90 @@ impl<'a> Scope<'a> {
     }
 }
 
+/// Expand `{{name}}` references in ONE decoded container attribute value (G31a). The value is
+/// plain data, not Markdown, so substituted text is NOT Markdown-escaped (a consumer such as
+/// `details_fallback` escapes it when it writes Markdown). Every `{{` must start a well-formed
+/// reference (attribute values have no `\{{` escape). Rejected: a deferred (`calc.*`) name,
+/// since calc results do not exist yet; a value containing control characters (it would break
+/// the fence line); a value containing `{{` (later passes would read it as a reference).
+/// Diagnostics carry `line`/`column` (the container's attribute list).
+pub fn interpolate_attr(value: &str, scope: &Scope, line: u32, column: u32) -> Res<String> {
+    let c: Vec<char> = value.chars().collect();
+    let b = c.len();
+    let at = |d: Diagnostic| d.at_position(line, column);
+    let mut out = String::with_capacity(value.len());
+    let mut i = 0;
+    while i < b {
+        if !(c[i] == '{' && i + 1 < b && c[i + 1] == '{') {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        // `{{` + blanks + dotted name + blanks + `}}`, the same shape as in Markdown text.
+        let bad = || {
+            at(err(
+                Code::InvalidSyntax,
+                "malformed variable reference in an attribute value: expected {{name}} with dotted ASCII identifier segments",
+            ))
+        };
+        let mut j = i + 2;
+        while j < b && (c[j] == ' ' || c[j] == '\t') {
+            j += 1;
+        }
+        let name_start = j;
+        loop {
+            if j < b && (c[j].is_ascii_alphabetic() || c[j] == '_') {
+                j += 1;
+                while j < b && (c[j].is_ascii_alphanumeric() || c[j] == '_') {
+                    j += 1;
+                }
+            } else {
+                return Err(bad());
+            }
+            if j < b && c[j] == '.' {
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        let name: String = c[name_start..j].iter().collect();
+        while j < b && (c[j] == ' ' || c[j] == '\t') {
+            j += 1;
+        }
+        if !(j + 1 < b && c[j] == '}' && c[j + 1] == '}') {
+            return Err(bad());
+        }
+        if scope.is_deferred(&name) {
+            return Err(at(err(
+                Code::UnsupportedFeature,
+                format!("\"{}\" is a calc result; container attributes cannot use calc results", name),
+            )));
+        }
+        let v = scope
+            .get(&name)
+            .ok_or_else(|| at(err(Code::UndefinedVariable, format!("undefined variable \"{}\"", name))))?;
+        let text = format_scalar(v).map_err(|e| at(err(e.code, format!("{} (variable \"{}\")", e.message, name))))?;
+        if text.chars().any(|ch| (ch < ' ' && ch != '\t') || ch == '\u{7f}') {
+            return Err(at(err(
+                Code::InvalidSyntax,
+                format!("variable \"{}\" contains control characters, which are not allowed in attribute values", name),
+            )));
+        }
+        if text.contains("{{") {
+            return Err(at(err(
+                Code::UnsupportedFeature,
+                format!("variable \"{}\" contains {{{{, which cannot be written into an attribute value", name),
+            )));
+        }
+        out.push_str(&text);
+        i = j + 2;
+        if out.len() > MAX_OUTPUT {
+            return Err(at(err(Code::ResourceLimit, "interpolated attribute value is too large")));
+        }
+    }
+    Ok(out)
+}
+
 /// Expand `{{name}}` references in `text` (the Markdown body; `first_line` is
 /// the 1-based line number of its first line, for diagnostics).
 pub fn interpolate(text: &str, vars: &Yaml, first_line: u32) -> Res<String> {

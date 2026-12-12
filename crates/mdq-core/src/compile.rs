@@ -544,10 +544,11 @@ pub fn validate_sources(entry: &str, read: Read<'_>, package: Option<&PackageInf
 
 /// The document's network requests: the manifest's, then `requirements`/`security` of every
 /// metadata file. They are combined most-restrictively by `policy_intersect_docs`.
-fn document_requests(g: &Gathered, package: Option<&PackageInfo>) -> Res<Vec<Vec<(String, PVal)>>> {
+/// Each entry is (file name, request layer); a package manifest is named `manifest.yaml`.
+fn document_requests(g: &Gathered, package: Option<&PackageInfo>) -> Res<Vec<(String, Vec<(String, PVal)>)>> {
     let mut out = Vec::new();
     if let Some(p) = package {
-        out.push(p.requests.clone());
+        out.push(("manifest.yaml".to_string(), p.requests.clone()));
     }
     let layers = g.cas.project.iter().chain(g.cas.directories.iter()).chain(g.cas.frontmatter.iter()).chain(g.cas.sidecar.iter());
     for l in layers {
@@ -561,7 +562,7 @@ fn document_requests(g: &Gathered, package: Option<&PackageInfo>) -> Res<Vec<Vec
         if !req.is_empty() {
             // Validate this layer on its own so an error names its file.
             policy::policy_intersect(None, None, Some(&req)).map_err(|d| in_file(d, &l.name))?;
-            out.push(req);
+            out.push((l.name.clone(), req));
         }
     }
     Ok(out)
@@ -597,10 +598,54 @@ pub fn test_source(
     let g = gather(entry, read, package)?;
     let m = files_metadata(&g)?;
     let reqs = document_requests(&g, package)?;
-    let docs: Vec<&[(String, PVal)]> = reqs.iter().map(|r| r.as_slice()).collect();
+    let docs: Vec<&[(String, PVal)]> = reqs.iter().map(|r| r.1.as_slice()).collect();
     let eff = policy::policy_intersect_docs(host, library, &docs)?;
     let map = policy::effective_map(&eff);
     resolver::source_fetch_value(&m.value, name, &map, t, retrieved_at, allow_network, headers)
+}
+
+/// A document's network requests and the policy `test_source` would apply (E8.1f, F18). Offline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourcePolicy {
+    /// Every request layer, in cascade order (manifest, project, directories, frontmatter, sidecar).
+    pub requests: Vec<(String, policy::Request)>,
+    /// All layers combined most-restrictively: none | optional | required.
+    pub requested_network: String,
+    /// Intersection of the layers' host lists; None = no layer lists hosts.
+    pub requested_hosts: Option<Vec<String>>,
+    /// The intersection of the two trusted layers and every request: exactly what `test_source` uses.
+    pub effective: policy::Effective,
+}
+
+/// The document's requests and the effective policy for the given trusted layers, without I/O
+/// beyond reading the document's files. A request never grants: with no trusted layers the
+/// effective network is deny.
+pub fn source_policy(
+    entry: &str,
+    read: Read<'_>,
+    package: Option<&PackageInfo>,
+    host: Option<&[(String, PVal)]>,
+    library: Option<&[(String, PVal)]>,
+) -> Res<SourcePolicy> {
+    let g = gather(entry, read, package)?;
+    let reqs = document_requests(&g, package)?;
+    let docs: Vec<&[(String, PVal)]> = reqs.iter().map(|r| r.1.as_slice()).collect();
+    let mut requests = Vec::new();
+    for (name, layer) in &reqs {
+        requests.push((name.clone(), policy::describe_request(layer)?));
+    }
+    // The requests alone, combined under an allow-everything trusted pair: what the document asks for.
+    let open: Vec<(String, PVal)> = vec![("network".to_string(), PVal::Str("allow".to_string()))];
+    let asked = policy::policy_intersect_docs(Some(&open), Some(&open), &docs)?;
+    let requested_network = if !asked.network_allow {
+        "none"
+    } else if asked.network_required {
+        "required"
+    } else {
+        "optional"
+    };
+    let effective = policy::policy_intersect_docs(host, library, &docs)?;
+    Ok(SourcePolicy { requests, requested_network: requested_network.to_string(), requested_hosts: asked.hosts, effective })
 }
 
 /// The 1-based line of the opening fence of the ONE calc block in `original` whose content is

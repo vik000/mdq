@@ -2029,6 +2029,57 @@ fn test_document_source<'py>(
     }
 }
 
+/// Internal: a document's network requests and the effective policy (public `source_policy`, E8.1f).
+#[pyfunction]
+#[pyo3(signature = (entry, read, host_policy=None, library_policy=None, package=None))]
+fn document_source_policy<'py>(
+    py: Python<'py>,
+    entry: &str,
+    read: &Bound<'py, PyAny>,
+    host_policy: Option<&Bound<'py, PyAny>>,
+    library_policy: Option<&Bound<'py, PyAny>>,
+    package: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    if !read.is_callable() {
+        return Err(PyTypeError::new_err("read must be callable"));
+    }
+    let h = layer_arg(host_policy, "a policy layer")?;
+    let l = layer_arg(library_policy, "a policy layer")?;
+    let pkg = package_arg(py, package)?;
+    let failure = std::cell::RefCell::new(None);
+    let mut reader = py_reader(read, &failure);
+    let res = compile::source_policy(entry, &mut reader, pkg.as_ref(), h.as_deref(), l.as_deref());
+    if let Some(e) = failure.borrow_mut().take() {
+        return Err(e);
+    }
+    let sp = wrap(py, res)?;
+    let out = PyDict::new(py);
+    let layers = PyList::empty(py);
+    for (file, r) in &sp.requests {
+        let d = PyDict::new(py);
+        d.set_item("file", file)?;
+        d.set_item("network", &r.network)?;
+        d.set_item("hosts", r.hosts.clone())?;
+        d.set_item("security_network", &r.security_network)?;
+        layers.append(d)?;
+    }
+    out.set_item("requests", layers)?;
+    out.set_item("requested_network", &sp.requested_network)?;
+    out.set_item("requested_hosts", sp.requested_hosts.clone())?;
+    let e = &sp.effective;
+    let eff = PyDict::new(py);
+    eff.set_item("network", if e.network_allow { "allow" } else { "deny" })?;
+    eff.set_item("hosts", e.hosts.clone())?;
+    eff.set_item("ports", e.ports.clone())?;
+    eff.set_item("private_endpoints", e.private_endpoints.clone())?;
+    for (k, v) in [("max_bytes", e.limits[0]), ("timeout", e.limits[1]), ("max_redirects", e.limits[2]), ("max_concurrency", e.limits[3])] {
+        eff.set_item(k, v)?;
+    }
+    eff.set_item("network_required", e.network_required)?;
+    out.set_item("effective", eff)?;
+    Ok(out)
+}
+
 /// Internal: does `data` look like an age file (binary or armored)?
 #[pyfunction]
 fn age_is(data: &[u8]) -> bool {
@@ -2158,6 +2209,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(compile_document, &internal)?)?;
     internal.add_function(wrap_pyfunction!(validate_document_sources, &internal)?)?;
     internal.add_function(wrap_pyfunction!(test_document_source, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(document_source_policy, &internal)?)?;
     internal.add_function(wrap_pyfunction!(age_is, &internal)?)?;
     internal.add_function(wrap_pyfunction!(attrs_parse, &internal)?)?;
     internal.add_function(wrap_pyfunction!(container_parse, &internal)?)?;

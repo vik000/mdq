@@ -205,6 +205,22 @@ struct Doc {
     required: bool,
 }
 
+/// One document request layer as written, with its defaults filled in (E8.1f): what a host shows
+/// the user when it asks for permission. `network` is none|optional|required, `security_network`
+/// request|none; `hosts` None = no host list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    pub network: String,
+    pub hosts: Option<Vec<String>>,
+    pub security_network: String,
+}
+
+/// Validate one document request layer and describe it (defaults filled in).
+pub fn describe_request(d: &Map) -> Res<Request> {
+    let (rn, hosts, sn) = doc_words(d)?;
+    Ok(Request { network: rn, hosts, security_network: sn })
+}
+
 fn submap<'a>(v: Option<&'a PVal>, what: &str) -> Res<&'a Map> {
     match v {
         None | Some(PVal::None) => Ok(&[]),
@@ -217,6 +233,12 @@ fn doc_layer(d: Option<&Map>) -> Res<Doc> {
     let Some(d) = d else {
         return Ok(Doc { deny: false, hosts: None, required: false });
     };
+    let (rn, hosts, sn) = doc_words(d)?;
+    Ok(Doc { deny: rn == "none" || sn == "none", hosts, required: rn == "required" })
+}
+
+/// (requirements.network, requirements.hosts, security.network) of one request layer, checked.
+fn doc_words(d: &Map) -> Res<(String, Option<Vec<String>>, String)> {
     for (k, _) in d {
         if k != "requirements" && k != "security" {
             return Err(err(format!("a document can only carry 'requirements' and 'security', not {k:?}")));
@@ -243,7 +265,7 @@ fn doc_layer(d: Option<&Map>) -> Res<Doc> {
     };
     let rn = word(opt(req, "network"), "optional", &["none", "optional", "required"], "requirements.network")?;
     let sn = word(opt(sec, "network"), "request", &["request", "none"], "security.network")?;
-    Ok(Doc { deny: rn == "none" || sn == "none", hosts: pat_list(opt(req, "hosts"), "hosts")?, required: rn == "required" })
+    Ok((rn, pat_list(opt(req, "hosts"), "hosts")?, sn))
 }
 
 #[derive(Debug, Clone, PartialEq)]

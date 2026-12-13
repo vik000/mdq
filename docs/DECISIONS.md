@@ -391,6 +391,22 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
   (MDQ_UNSUPPORTED_FEATURE: later passes would read it as a reference) is refused.
 - Attribute values have no `\{{` escape, so an attribute cannot hold a literal well-formed `{{name}}`.
 
+## E8.1f document network requests and effective policy in the public API (for mdq_reader R5)
+**Decisions**
+- `mdq.source_policy(entry, fs, *, host_policy=None, library_policy=None) -> SourcePolicy(requests,
+  requested_network, requested_hosts, effective)`. A reader must show a document's `requirements.network/hosts`
+  as a request the user approves, and log the policy it applied; until now only `test_source` (which fetches)
+  and `PackageFS.requests` (manifest only) knew them. Offline: no transport, no clock.
+- `requests`: one `SourceRequest(file, network, hosts, security_network)` per metadata file carrying
+  `requirements`/`security`, cascade order (manifest as `manifest.yaml`, `.mdq.yaml` files, frontmatter, sidecar),
+  defaults filled in, host lists normalised as the policy engine stores them (lower case, sorted, deduplicated).
+- `requested_network`/`requested_hosts`: the requests combined by the same rule as `test_source` (computed by
+  intersecting them under an allow-all trusted pair, so there is one implementation of the rule).
+- `effective`: exactly the policy `test_source` applies with the same trusted layers (`policy_intersect_docs`).
+  With no trusted layers it is `deny`: a request never grants.
+- Core: `compile::source_policy`, `policy::describe_request` (the document-layer check, now shared with
+  `doc_layer`); `document_requests` now names each layer's file.
+
 ## E8.1e calc provenance and unit catalogue in the public API (for mdq_reader R4)
 **Decisions**
 - `CalcValue.observations`: the FX observations a `to <currency>` conversion applied on that line (F15

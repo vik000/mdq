@@ -198,6 +198,25 @@ class SourceDeclaration:
     url: Optional[str]  # http sources: the URL with its arguments filled in
 
 
+@dataclass(frozen=True)
+class SourceRequest:
+    """One metadata file's network request (`requirements`/`security`), defaults filled in. A request never
+    grants anything: it is what a host shows the user when asking for permission."""
+    file: str  # the metadata file (`manifest.yaml` for a package manifest)
+    network: str  # "none" | "optional" | "required"
+    hosts: Optional[Tuple[str, ...]]  # None = this file lists no hosts
+    security_network: str  # "request" | "none"
+
+
+@dataclass(frozen=True)
+class SourcePolicy:
+    """A document's network requests and the policy `test_source` would apply with the same trusted layers (F18)."""
+    requests: Tuple[SourceRequest, ...]  # cascade order: manifest, project, directories, frontmatter, sidecar
+    requested_network: str  # every request combined most-restrictively: "none" | "optional" | "required"
+    requested_hosts: Optional[Tuple[str, ...]]  # intersection of the files' host lists; None = no file lists hosts
+    effective: JsonDict  # network ("allow"|"deny"), hosts, ports, private_endpoints, limits, network_required
+
+
 _LIMITS = ("max_iterations", "max_depth", "max_expansions", "max_bytes")
 
 FileSystem = Union[MemoryFS, DirectoryFS, PackageFS, Mapping[str, Union[str, bytes]], Readable]
@@ -329,6 +348,20 @@ def validate_sources(entry: Entry, fs: Optional[FileSystem] = None) -> Tuple[Sou
     checked offline: schema, URL form, type and selection syntax. No I/O beyond reading the files."""
     path, target, package = _target(entry, fs)
     return tuple(SourceDeclaration(**d) for d in _i.validate_document_sources(path, _reader(target), package))
+
+
+def source_policy(entry: Entry, fs: Optional[FileSystem] = None, *, host_policy: Optional[JsonDict] = None,
+                  library_policy: Optional[JsonDict] = None) -> SourcePolicy:
+    """The document's network requests (manifest and every metadata file) and the effective policy that
+    `test_source` would apply with these trusted layers. Offline: no transport, no clock. With no trusted
+    layers the effective network is "deny": a request never grants (sources-and-permissions.md section 4)."""
+    path, target, package = _target(entry, fs)
+    r = _i.document_source_policy(path, _reader(target), host_policy, library_policy, package)
+
+    def hosts(h: Optional[List[str]]) -> Optional[Tuple[str, ...]]:
+        return None if h is None else tuple(h)
+    reqs = tuple(SourceRequest(q["file"], q["network"], hosts(q["hosts"]), q["security_network"]) for q in r["requests"])
+    return SourcePolicy(reqs, r["requested_network"], hosts(r["requested_hosts"]), r["effective"])
 
 
 def test_source(entry: Entry, fs: Optional[FileSystem] = None, *, name: str, transport: Transport, retrieved_at: str,

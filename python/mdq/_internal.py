@@ -193,4 +193,5 @@ age_identity = _i.age_identity
 compile_document = _i.compile_document
 validate_document_sources = _i.validate_document_sources
 test_document_source = _i.test_document_source
+document_source_policy = _i.document_source_policy
 age_is = _i.age_is

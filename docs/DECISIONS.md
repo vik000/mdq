@@ -407,6 +407,17 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
 - Core: `compile::source_policy`, `policy::describe_request` (the document-layer check, now shared with
   `doc_layer`); `document_requests` now names each layer's file.
 
+## E8.1g age encryption in the public API (for mdq_reader R14)
+**Decisions**
+- `mdq.encrypt(data, *, passphrase=None, recipients=None, work_factor=18)`, `mdq.decrypt(data, *, identities=None,
+  passphrase=None, max_work_factor=20)` and `mdq.recipient_of(identity)`: the E7.3 age code, until now only in
+  `mdq._internal`, in the public API, so a host can encrypt without `_internal` or a second age library. mdq_reader
+  needs it to save `.mdq.age` packages again and to keep a package's version history encrypted.
+- Randomness: the Python layer reads `os.urandom` and passes it in; the core still never touches the environment.
+- `decrypt` raises `MdqError` on a wrong key or a damaged file (as `PackageFS` does); bad arguments are
+  `ValueError` / `TypeError`. An empty passphrase is refused.
+- No Rust change. Tests: `tests/unit/test_e8_f81g_encrypt.py` (round trips, pyrage interop, PackageFS).
+
 ## E8.1e calc provenance and unit catalogue in the public API (for mdq_reader R4)
 **Decisions**
 - `CalcValue.observations`: the FX observations a `to <currency>` conversion applied on that line (F15

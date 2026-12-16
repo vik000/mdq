@@ -28,7 +28,7 @@ class Readable(Protocol):
 
 __all__ = ["MemoryFS", "DirectoryFS", "PackageFS", "Readable", "FileSystem", "Entry", "Transport", "JsonDict", "CalcValue", "CalcBlock", "DeclaredValue", "SourceDeclaration",
            "Observation", "Unit", "UnitCatalogue", "Result", "Evaluation", "compile", "evaluate", "validate_sources",
-           "test_source", "unit_catalogue"]
+           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of"]
 
 
 class MemoryFS:
@@ -382,3 +382,52 @@ def test_source(entry: Entry, fs: Optional[FileSystem] = None, *, name: str, tra
 
 
 setattr(test_source, "__test__", False)  # not a pytest test, despite the name
+
+
+# ---- E8.1g age encryption in the public API (for mdq_reader R14) ----
+
+
+def _age_arg(value: Any, name: str) -> Optional[List[str]]:
+    if value is None:
+        return None
+    if isinstance(value, (str, bytes)) or not all(isinstance(v, str) for v in value):
+        raise TypeError(f"{name} must be a sequence of str")
+    return list(value)
+
+
+def encrypt(data: bytes, *, passphrase: Optional[str] = None, recipients: Optional[Sequence[str]] = None,
+            work_factor: int = 18) -> bytes:
+    """`data` encrypted as an age v1 file, to a `passphrase` (scrypt, log2 N = `work_factor`) or to X25519
+    `recipients` (`age1...`), exactly one of the two. The result opens with `decrypt`, with `PackageFS` (a whole
+    package) and with any age tool. The random bytes come from the operating system (`os.urandom`): the core
+    never reads them itself. ValueError for a bad argument (a malformed recipient, both or neither key)."""
+    if not isinstance(data, bytes):
+        raise TypeError("encrypt takes bytes")
+    pks = _age_arg(recipients, "recipients")
+    if passphrase is not None and not isinstance(passphrase, str):
+        raise TypeError("passphrase must be a str")
+    if (passphrase is None) == (not pks):
+        raise ValueError("give either recipients or a passphrase (not both, not neither)")
+    if passphrase == "":
+        raise ValueError("the passphrase is empty")
+    random = os.urandom(_i.age_random_len(len(pks or ()), passphrase is not None))
+    return bytes(_i.age_encrypt(data, random, pks, passphrase, work_factor))
+
+
+def decrypt(data: bytes, *, identities: Optional[Sequence[str]] = None, passphrase: Optional[str] = None,
+            max_work_factor: int = 20) -> bytes:
+    """The plaintext of age v1 file `data`, opened with `identities` (`AGE-SECRET-KEY-1...`) or a `passphrase`.
+    A wrong key, a damaged file or a work factor above `max_work_factor` raises `MdqError` (as `PackageFS` does
+    for an encrypted package)."""
+    if not isinstance(data, bytes):
+        raise TypeError("decrypt takes bytes")
+    if passphrase is not None and not isinstance(passphrase, str):
+        raise TypeError("passphrase must be a str")
+    return bytes(_i.age_decrypt(data, _age_arg(identities, "identities"), passphrase, max_work_factor))
+
+
+def recipient_of(identity: str) -> str:
+    """The public `age1...` recipient of an `AGE-SECRET-KEY-1...` identity (to encrypt again for its owner)."""
+    if not isinstance(identity, str):
+        raise TypeError("identity must be a str")
+    return str(_i.age_recipient(identity.strip()))

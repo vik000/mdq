@@ -28,7 +28,7 @@ class Readable(Protocol):
 
 __all__ = ["MemoryFS", "DirectoryFS", "PackageFS", "Readable", "FileSystem", "Entry", "Transport", "JsonDict", "CalcValue", "CalcBlock", "DeclaredValue", "SourceDeclaration",
            "Observation", "Unit", "UnitCatalogue", "Result", "Evaluation", "compile", "evaluate", "validate_sources",
-           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of", "Block", "outline"]
+           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of", "Block", "outline", "BibEntry", "bibliography"]
 
 
 class MemoryFS:
@@ -461,3 +461,28 @@ def outline(text: str) -> Tuple[Block, ...]:
               segments=tuple((a, e) for a, e in b["segments"]), name=b["name"],
               attrs=tuple((k, v) for k, v in b["attrs"]), parent=b["parent"])
         for b in _i.outline(text))
+
+
+@dataclass(frozen=True)
+class BibEntry:
+    """One entry of a document's bibliography (E8.1i), as `[@key]` cites it. `authors` are (family, given) pairs;
+    `label` is the name a citation shows before the year, e.g. `Smith` or `Smith and Jones` (`et al.` included)."""
+    key: str
+    type: str
+    authors: Tuple[Tuple[str, str], ...]
+    et_al: bool
+    year: Optional[str]
+    title: Optional[str]
+    container: Optional[str]
+    label: str
+
+
+def bibliography(entry: Entry, fs: Optional[FileSystem] = None) -> Tuple[BibEntry, ...]:
+    """The entries of every bibliography the document declares (`bibliography:` in its frontmatter, sidecar,
+    directory or project metadata, or a package manifest), in file order then entry order. Offline: reads only
+    the files. A missing or malformed bibliography, or a key defined twice, raises `MdqError` as compiling would."""
+    path, target, package = _target(entry, fs)
+    return tuple(
+        BibEntry(key=e["key"], type=e["type"], authors=tuple((f, g) for f, g in e["authors"]), et_al=e["et_al"],
+                 year=e["year"], title=e["title"], container=e["container"], label=e["label"])
+        for e in _i.document_bibliography(path, _reader(target), package))

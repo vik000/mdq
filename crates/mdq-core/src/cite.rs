@@ -686,7 +686,8 @@ fn suffix(j: usize) -> String {
     out.iter().rev().collect()
 }
 
-fn label(e: &Entry) -> String {
+/// The label a citation of `e` shows before its year, e.g. `Smith` or `Smith and Jones` (E8.1i).
+pub fn label(e: &Entry) -> String {
     if e.authors.is_empty() {
         let t = collapse_ws(e.title.as_deref().unwrap_or(&e.key));
         return t.split(' ').take(3).collect::<Vec<_>>().join(" ");

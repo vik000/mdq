@@ -59,6 +59,7 @@ md_escape_inline = _i.md_escape_inline
 interpolate = _i.interpolate
 md_regions = _i.md_regions
 outline = _i.outline  # E8.1h
+document_bibliography = _i.document_bibliography  # E8.1i
 directive_scan = _i.directive_scan
 
 # E3.1 UTF-8 input

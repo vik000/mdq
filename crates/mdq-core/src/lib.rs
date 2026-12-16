@@ -26,6 +26,7 @@ pub mod net;
 pub mod paths;
 pub mod policy;
 pub mod notes;
+pub mod outline;
 pub mod refs;
 pub mod resolver;
 pub mod rich;

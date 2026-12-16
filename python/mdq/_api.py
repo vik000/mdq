@@ -28,7 +28,7 @@ class Readable(Protocol):
 
 __all__ = ["MemoryFS", "DirectoryFS", "PackageFS", "Readable", "FileSystem", "Entry", "Transport", "JsonDict", "CalcValue", "CalcBlock", "DeclaredValue", "SourceDeclaration",
            "Observation", "Unit", "UnitCatalogue", "Result", "Evaluation", "compile", "evaluate", "validate_sources",
-           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of"]
+           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of", "Block", "outline"]
 
 
 class MemoryFS:
@@ -431,3 +431,33 @@ def recipient_of(identity: str) -> str:
     if not isinstance(identity, str):
         raise TypeError("identity must be a str")
     return str(_i.age_recipient(identity.strip()))
+
+
+@dataclass(frozen=True)
+class Block:
+    """One block of a source file's outline (E8.1h). Lines are 1-based and inclusive; offsets are 0-based code point
+    indices into the text, `end` exclusive and before the last line's line ending. Replacing `text[start:end]` changes
+    this block and nothing else."""
+    kind: str  # "front_matter" | "container" | "paragraph" | "heading" | "code_fence" | "code_indented" | "html" | "hr"
+    start_line: int
+    end_line: int
+    start: int
+    end: int
+    # paragraphs and headings: (start, end) of the inline text on each line, without `> `, list markers or `#`
+    segments: Tuple[Tuple[int, int], ...]
+    name: Optional[str]  # containers: the name after the colons
+    attrs: Tuple[Tuple[str, str], ...]  # containers: the attributes, in order
+    parent: Optional[int]  # index in the outline of the innermost container holding this block
+
+
+def outline(text: str) -> Tuple[Block, ...]:
+    """The blocks of one source file, in order (a container before the blocks it holds): its front matter, its
+    `:::` containers and its leaf blocks. Nothing is evaluated (no imports, variables or calc). A container syntax
+    error raises `MdqError` with its line."""
+    if not isinstance(text, str):
+        raise TypeError("outline takes the text as a str")
+    return tuple(
+        Block(kind=b["kind"], start_line=b["first_line"] + 1, end_line=b["end_line"], start=b["start"], end=b["end"],
+              segments=tuple((a, e) for a, e in b["segments"]), name=b["name"],
+              attrs=tuple((k, v) for k, v in b["attrs"]), parent=b["parent"])
+        for b in _i.outline(text))

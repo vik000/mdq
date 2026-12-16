@@ -573,6 +573,35 @@ fn attr_interpolate(py: Python<'_>, value: &str, variables: &Bound<'_, PyAny>, l
     wrap(py, vars::interpolate_attr(value, &vars::Scope::new(&y), line, column))
 }
 
+/// E8.1h: the block outline of one source file (mdq_core::outline).
+#[pyfunction]
+fn outline<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let blocks = wrap(py, mdq_core::outline::outline(text))?;
+    let mut out = Vec::with_capacity(blocks.len());
+    for b in blocks {
+        let d = PyDict::new(py);
+        d.set_item("kind", b.kind)?;
+        d.set_item("first_line", b.first_line)?;
+        d.set_item("end_line", b.end_line)?;
+        d.set_item("start", b.start)?;
+        d.set_item("end", b.end)?;
+        let mut segs = Vec::with_capacity(b.segments.len());
+        for (a, e) in b.segments {
+            segs.push(PyTuple::new(py, [a, e])?);
+        }
+        d.set_item("segments", segs)?;
+        d.set_item("name", b.name)?;
+        let mut attrs = Vec::with_capacity(b.attrs.len());
+        for (k, v) in b.attrs {
+            attrs.push(PyTuple::new(py, [k, v])?);
+        }
+        d.set_item("attrs", attrs)?;
+        d.set_item("parent", b.parent)?;
+        out.push(d);
+    }
+    Ok(out)
+}
+
 #[pyfunction]
 fn md_regions<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let leaves = wrap(py, mdq_core::blocks::regions(text))?;
@@ -2178,6 +2207,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(interpolate, &internal)?)?;
     internal.add_function(wrap_pyfunction!(attr_interpolate, &internal)?)?;
     internal.add_function(wrap_pyfunction!(md_regions, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(outline, &internal)?)?;
     internal.add_function(wrap_pyfunction!(directive_scan, &internal)?)?;
     internal.add_function(wrap_pyfunction!(generic_fallback, &internal)?)?;
     internal.add_function(wrap_pyfunction!(export_markdown, &internal)?)?;

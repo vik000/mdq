@@ -436,3 +436,19 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
 - G24 / G25 offered for veto.
 - Per-member encryption layout (spec gap 4): xfail in Epic 7.
 - G37 unknown callout type fails; G38 partial-embed footnote definitions, unused defs allowed; G39 citation format `(Label year)`, `## References`, malformed bibs MDQ_SOURCE_INVALID; G40 no TOC level range.
+
+## E8.1h Block outline in the public API (for mdq_reader R15)
+- The reader's block editor edits one block of a file at a time and must not parse MDQ itself. `mdq.outline(text)`
+  returns the front matter, the `:::` containers and the leaf blocks of one source file, in order, with 1-based
+  lines, code point offsets (`text[start:end]` is the block, last line ending excluded) and, for paragraphs and
+  headings, the inline text segments without `> `, list markers or `#`. Containers carry their name, attributes and
+  the index of their parent; every block names its innermost container.
+- Built from the parsers the compiler already uses (front matter split, `container_parse`, `blocks::parse`), in a
+  new core module `outline.rs`. As in the compiler, container fence lines end the paragraph before them: they are
+  blanked (with spaces, so offsets stay) before the leaf parse.
+- Nothing is evaluated: no imports, variables, conditions or calc. A container syntax error raises `MdqError`
+  (the reader then falls back to editing the source).
+- List items and quotes are not blocks of their own: their leaves are (with the prefix inside the block's lines,
+  outside its segments). Enough for R15; a container tree for lists can come later if needed.
+- Tests: `tests/unit/test_e8_f81h_outline.py` (15). Full suite 5828 passed; the known environmental failure
+  `test_e3_f34b_attr_vars.py::test_round_trip_through_the_opener` (also on master here) deselected.

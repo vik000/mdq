@@ -28,7 +28,8 @@ class Readable(Protocol):
 
 __all__ = ["MemoryFS", "DirectoryFS", "PackageFS", "Readable", "FileSystem", "Entry", "Transport", "JsonDict", "CalcValue", "CalcBlock", "DeclaredValue", "SourceDeclaration",
            "Observation", "Unit", "UnitCatalogue", "Result", "Evaluation", "compile", "evaluate", "validate_sources",
-           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of", "Block", "outline", "BibEntry", "bibliography"]
+           "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of", "Block", "outline", "BibEntry", "bibliography",
+           "MetadataKey", "read_metadata", "set_metadata", "remove_metadata", "rename_metadata"]
 
 
 class MemoryFS:
@@ -486,3 +487,62 @@ def bibliography(entry: Entry, fs: Optional[FileSystem] = None) -> Tuple[BibEntr
         BibEntry(key=e["key"], type=e["type"], authors=tuple((f, g) for f, g in e["authors"]), et_al=e["et_al"],
                  year=e["year"], title=e["title"], container=e["container"], label=e["label"])
         for e in _i.document_bibliography(path, _reader(target), package))
+
+
+# ---- E8.1j front-matter editor (for mdq_reader R18) ----
+
+MetadataKey = Union[str, Sequence[str]]
+
+
+def _meta_args(text: Any, key: Any, kind: Any) -> List[str]:
+    if not isinstance(text, str):
+        raise TypeError("text must be a str")
+    if kind not in ("markdown", "yaml"):
+        raise ValueError('kind must be "markdown" or "yaml"')
+    path = [key] if isinstance(key, str) else list(key)
+    if not path or not all(isinstance(k, str) for k in path):
+        raise TypeError("key must be a str or a non-empty sequence of str")
+    return path
+
+
+def read_metadata(text: str, *, kind: str = "markdown") -> JsonDict:
+    """The metadata written in this one text, as the strict YAML loader reads it: a Markdown document's front matter
+    (`kind="markdown"`, `{}` when it has none) or a whole metadata file (`kind="yaml"`). Numbers are `Decimal`.
+    Nothing else is read (no sidecars, no cascade: `evaluate` gives the effective metadata). Invalid YAML raises
+    `MetadataError` with its line."""
+    _meta_args(text, "k", kind)
+    r: JsonDict = _i.metadata_read(text, kind)
+    return r
+
+
+def set_metadata(text: str, key: MetadataKey, value: Any, *, kind: str = "markdown") -> str:
+    """`text` with one metadata key set; every other byte unchanged (comments, order, quoting, line ends).
+
+    `key` is a top-level key (`"title"`) or a path of mapping keys (`("variables", "price", "source", "url")`); missing
+    parent mappings are created, and a document with no front matter gets one. `value` may be None, bool, int,
+    `Decimal`, str, or lists and dicts of those (float is refused: write a `Decimal`). An existing value is replaced in
+    place; a new key goes after the last key of its mapping. An edit that cannot be made safely (inside a flow mapping
+    such as `{a: 1}`, or a result that would not read back as exactly this change) raises `MetadataError` and
+    nothing is changed."""
+    path = _meta_args(text, key, kind)
+    r: str = _i.metadata_edit(text, path, "set", value=value, kind=kind)
+    return r
+
+
+def remove_metadata(text: str, key: MetadataKey, *, kind: str = "markdown") -> str:
+    """`text` without one metadata key and its value; every other byte unchanged. A nested mapping left empty becomes
+    `key: {}`; a front matter left with nothing in it is removed with its `---` lines. A key that does not exist raises
+    `MetadataError`."""
+    path = _meta_args(text, key, kind)
+    r: str = _i.metadata_edit(text, path, "remove", kind=kind)
+    return r
+
+
+def rename_metadata(text: str, key: MetadataKey, new_name: str, *, kind: str = "markdown") -> str:
+    """`text` with one metadata key renamed in place (its value, position and comment kept). Raises `MetadataError` if
+    the key does not exist or `new_name` is already a key of the same mapping."""
+    path = _meta_args(text, key, kind)
+    if not isinstance(new_name, str):
+        raise TypeError("new_name must be a str")
+    r: str = _i.metadata_edit(text, path, "rename", new_name=new_name, kind=kind)
+    return r

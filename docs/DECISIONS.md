@@ -464,3 +464,28 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
 - `BibEntry`: key, type, authors as (family, given) pairs, et_al, year, title, container, and `label`, the name a
   citation shows before its year (`cite::label`, now public in the core), so a host shows the same text as the export.
 - Tests: `tests/unit/test_e8_f81i_bibliography.py` (10). Full suite 5839 passed.
+
+## E8.1j Front-matter editor in the public API (for mdq_reader R18)
+- The reader's Properties and Sources panels change one metadata key at a time and must never write YAML
+  themselves. `mdq.set_metadata(text, key, value)`, `mdq.remove_metadata(text, key)` and
+  `mdq.rename_metadata(text, key, new_name)` return the new text; `mdq.read_metadata(text)` reads the text's own
+  metadata (no cascade). `key` is one key or a path of mapping keys; `kind="yaml"` edits a metadata file
+  (`.meta.yaml`, `.mdq.yaml`, `manifest.yaml`) instead of a Markdown front matter.
+- Byte-exact by construction: only the lines of the one entry change. Comments at the end of the edited line,
+  key order, quoting of every other value, blank lines, `\r\n` line ends and a BOM are kept. A replaced string
+  keeps the old value's quote style when it can; otherwise plain when the loader reads it back as the same
+  string, then single quotes, then double quotes with escapes.
+- Safe by checking: the edited YAML is loaded again and must equal the old mapping with exactly that change, and a
+  Markdown body must be unchanged. Anything else is refused with MDQ_METADATA_ERROR ("edit the YAML as source");
+  nothing is returned half-edited. Refused on purpose: edits inside a non-empty flow mapping (`{a: 1}`), keys under
+  a scalar or a list, removing or renaming a key that does not exist, renaming onto an existing key, float values
+  (write a Decimal).
+- Layout: a new key goes after the last entry of its mapping, at its indentation (parent + 2 when empty); missing
+  parents are created; a document without front matter gets one at the top. Removing the last key of a nested
+  mapping leaves `key: {}`. Removing the last key of a front matter with nothing else in it (no comment, no blank
+  line) removes the `---` lines, so set-then-remove on a bare document is byte-exact. Sacrifice: a document that
+  started as an empty `---`/`---` block loses that block after set-then-remove.
+- Lists are written in flow style (`[a, b]`) when they hold only scalars, as block lists otherwise; mappings as
+  block mappings. A list of lists that holds mappings is refused.
+- Tests: `tests/unit/test_e8_f81j_metadata_edit.py` (59): every example and conformance document and metadata file
+  is set-then-removed and renamed-and-back byte-exact; Hypothesis checks that any string reads back.

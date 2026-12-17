@@ -42,7 +42,7 @@ fn next_line(s: &str, pos: usize) -> Option<(&str, usize)> {
     }
 }
 
-fn is_fence(line: &str) -> bool {
+pub fn is_fence(line: &str) -> bool {
     line.strip_prefix("---")
         .map_or(false, |rest| rest.chars().all(|c| c == ' ' || c == '\t'))
 }

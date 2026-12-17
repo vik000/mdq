@@ -573,6 +573,56 @@ fn attr_interpolate(py: Python<'_>, value: &str, variables: &Bound<'_, PyAny>, l
     wrap(py, vars::interpolate_attr(value, &vars::Scope::new(&y), line, column))
 }
 
+/// E8.1j: which kind of text a metadata edit works on.
+fn fm_kind(kind: &str) -> PyResult<mdq_core::fmedit::Kind> {
+    match kind {
+        "markdown" => Ok(mdq_core::fmedit::Kind::Markdown),
+        "yaml" => Ok(mdq_core::fmedit::Kind::Yaml),
+        _ => Err(PyValueError::new_err("kind must be \"markdown\" or \"yaml\"")),
+    }
+}
+
+/// E8.1j: a document's own metadata (its front matter, or a metadata file), `{}` when none.
+#[pyfunction]
+#[pyo3(signature = (text, kind="markdown"))]
+fn metadata_read<'py>(py: Python<'py>, text: &str, kind: &str) -> PyResult<Bound<'py, PyAny>> {
+    let k = fm_kind(kind)?;
+    let v = wrap(py, mdq_core::fmedit::read(text, k))?;
+    let decimal_cls = py.import("decimal")?.getattr("Decimal")?;
+    yaml_to_py(py, &v, &decimal_cls)
+}
+
+/// E8.1j: set, remove or rename one metadata key; every other byte stays (mdq_core::fmedit).
+#[pyfunction]
+#[pyo3(signature = (text, path, op, value=None, new_name=None, kind="markdown"))]
+fn metadata_edit(
+    py: Python<'_>,
+    text: &str,
+    path: Vec<String>,
+    op: &str,
+    value: Option<&Bound<'_, PyAny>>,
+    new_name: Option<String>,
+    kind: &str,
+) -> PyResult<String> {
+    use mdq_core::fmedit::Op;
+    let k = fm_kind(kind)?;
+    let op = match op {
+        "set" => match value {
+            Some(v) => Op::Set(py_to_yaml(py, v, 0)?),
+            None => Op::Set(yaml::Yaml::Null),
+        },
+        "remove" => Op::Remove,
+        "rename" => match new_name {
+            Some(n) => Op::Rename(n),
+            None => return Err(PyTypeError::new_err("rename needs new_name")),
+        },
+        _ => return Err(PyValueError::new_err("op must be \"set\", \"remove\" or \"rename\"")),
+    };
+    // The edit is pure text work: let other Python threads run meanwhile.
+    let res = py.allow_threads(|| mdq_core::fmedit::edit(text, k, &path, &op));
+    wrap(py, res)
+}
+
 /// E8.1h: the block outline of one source file (mdq_core::outline).
 #[pyfunction]
 fn outline<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>> {
@@ -2247,6 +2297,8 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(attr_interpolate, &internal)?)?;
     internal.add_function(wrap_pyfunction!(md_regions, &internal)?)?;
     internal.add_function(wrap_pyfunction!(outline, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(metadata_read, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(metadata_edit, &internal)?)?;
     internal.add_function(wrap_pyfunction!(directive_scan, &internal)?)?;
     internal.add_function(wrap_pyfunction!(generic_fallback, &internal)?)?;
     internal.add_function(wrap_pyfunction!(export_markdown, &internal)?)?;

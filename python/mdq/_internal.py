@@ -60,6 +60,8 @@ interpolate = _i.interpolate
 md_regions = _i.md_regions
 outline = _i.outline  # E8.1h
 document_bibliography = _i.document_bibliography  # E8.1i
+metadata_read = _i.metadata_read  # E8.1j
+metadata_edit = _i.metadata_edit  # E8.1j
 directive_scan = _i.directive_scan
 
 # E3.1 UTF-8 input

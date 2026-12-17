@@ -11,6 +11,7 @@ pub mod diag;
 pub mod dim;
 pub mod entities;
 pub mod export;
+pub mod fmedit;
 pub mod frontmatter;
 pub mod fx;
 pub mod headings;

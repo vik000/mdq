@@ -59,6 +59,7 @@ md_escape_inline = _i.md_escape_inline
 interpolate = _i.interpolate
 md_regions = _i.md_regions
 outline = _i.outline  # E8.1h
+variable_uses = _i.variable_uses  # E8.1k
 document_bibliography = _i.document_bibliography  # E8.1i
 metadata_read = _i.metadata_read  # E8.1j
 metadata_edit = _i.metadata_edit  # E8.1j

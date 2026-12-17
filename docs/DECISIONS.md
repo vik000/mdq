@@ -489,3 +489,18 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
   block mappings. A list of lists that holds mappings is refused.
 - Tests: `tests/unit/test_e8_f81j_metadata_edit.py` (59): every example and conformance document and metadata file
   is set-then-removed and renamed-and-back byte-exact; Hypothesis checks that any string reads back.
+
+## E8.1k Variable uses in the public API (for mdq_reader R19)
+- The reader's Rename (and "where is this used") must change exactly the right characters, and it may not parse MDQ
+  itself. `mdq.variable_uses(text)` lists every place one source file names a variable, from the compiler's own
+  scanners: `{{name}}` in text (code spans, code blocks, HTML and `\{{` are not live, as in interpolation), `{{name}}`
+  in container attribute values, the `var` of `:::if` and the `each` of `:::for`, and calc names.
+- Calc scoping follows spec 8.6: a bare name refers to the latest EARLIER assignment of its block ("calc_local",
+  reported as `calc.<name>`), otherwise to a metadata variable ("calc"); a name on its own assignment line refers to
+  the metadata variable. Assignments are "calc_result" (`calc.<name>`), so renaming a result is possible too.
+- The span covers the name as written (not the braces); a dotted `{{site.name}}` is one use named `site.name`.
+- Loop variables (`as` of `:::for`, inside its body) are not document variables and are left out.
+- Nothing is evaluated: no imports, metadata or calc results; the front matter is not scanned. A malformed `{{`,
+  container or calc block raises with its line: a host never acts on a partial list.
+- Calc blocks inside `:::for` would be evaluated once per item by the compiler; their names are listed once (the
+  source has them once).

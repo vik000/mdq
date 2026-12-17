@@ -29,7 +29,8 @@ class Readable(Protocol):
 __all__ = ["MemoryFS", "DirectoryFS", "PackageFS", "Readable", "FileSystem", "Entry", "Transport", "JsonDict", "CalcValue", "CalcBlock", "DeclaredValue", "SourceDeclaration",
            "Observation", "Unit", "UnitCatalogue", "Result", "Evaluation", "compile", "evaluate", "validate_sources",
            "test_source", "unit_catalogue", "encrypt", "decrypt", "recipient_of", "Block", "outline", "BibEntry", "bibliography",
-           "MetadataKey", "read_metadata", "set_metadata", "remove_metadata", "rename_metadata"]
+           "MetadataKey", "read_metadata", "set_metadata", "remove_metadata", "rename_metadata", "VariableUse",
+           "variable_uses"]
 
 
 class MemoryFS:
@@ -546,3 +547,29 @@ def rename_metadata(text: str, key: MetadataKey, new_name: str, *, kind: str = "
         raise TypeError("new_name must be a str")
     r: str = _i.metadata_edit(text, path, "rename", new_name=new_name, kind=kind)
     return r
+
+
+@dataclass(frozen=True)
+class VariableUse:
+    """One place a source file names a variable (E8.1k). `start`/`end` are 0-based code point indices into the text
+    (`end` exclusive) covering the name as written; `line`/`column` (1-based, column in code points) locate `start`.
+    `kind`: "text" (`{{name}}` in Markdown text), "attribute" (`{{name}}` in a container attribute value),
+    "condition" (`:::if {var="name"}`, `:::for {each="name"}`), "calc" (a bare name in a calc expression that
+    refers to a metadata variable), "calc_result" (the name a calc line assigns, as `calc.<name>`) or "calc_local" (a
+    bare name in a calc expression that refers to an earlier line of its block, as `calc.<name>`)."""
+    kind: str
+    name: str
+    start: int
+    end: int
+    line: int
+    column: int
+
+
+def variable_uses(text: str) -> Tuple[VariableUse, ...]:
+    """Every use of a variable in one source file, in source order (E8.1k). Nothing is evaluated: no imports, metadata
+    or calc results. A `:::for` loop variable is not a document variable and is left out. A malformed `{{`, container
+    or calc block raises `MdqError` with its line, so a list is never partial."""
+    if not isinstance(text, str):
+        raise TypeError("variable_uses takes the text as a str")
+    return tuple(VariableUse(kind=u["kind"], name=u["name"], start=u["start"], end=u["end"], line=u["line"],
+                             column=u["column"]) for u in _i.variable_uses(text))

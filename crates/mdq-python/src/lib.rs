@@ -652,6 +652,24 @@ fn outline<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>
     Ok(out)
 }
 
+/// E8.1k: every use of a variable in one source file (mdq_core::uses).
+#[pyfunction]
+fn variable_uses<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    let uses = wrap(py, mdq_core::uses::variable_uses(text))?;
+    let mut out = Vec::with_capacity(uses.len());
+    for u in uses {
+        let d = PyDict::new(py);
+        d.set_item("kind", u.kind)?;
+        d.set_item("name", u.name)?;
+        d.set_item("start", u.start)?;
+        d.set_item("end", u.end)?;
+        d.set_item("line", u.line)?;
+        d.set_item("column", u.column)?;
+        out.push(d);
+    }
+    Ok(out)
+}
+
 #[pyfunction]
 fn md_regions<'py>(py: Python<'py>, text: &str) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let leaves = wrap(py, mdq_core::blocks::regions(text))?;
@@ -2297,6 +2315,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(attr_interpolate, &internal)?)?;
     internal.add_function(wrap_pyfunction!(md_regions, &internal)?)?;
     internal.add_function(wrap_pyfunction!(outline, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(variable_uses, &internal)?)?;
     internal.add_function(wrap_pyfunction!(metadata_read, &internal)?)?;
     internal.add_function(wrap_pyfunction!(metadata_edit, &internal)?)?;
     internal.add_function(wrap_pyfunction!(directive_scan, &internal)?)?;

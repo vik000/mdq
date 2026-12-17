@@ -2009,6 +2009,45 @@ fn validate_document_sources<'py>(
     decls_list(py, wrap(py, res)?)
 }
 
+/// Internal: E8.1i the entries of the document's declared bibliographies (public `mdq.bibliography`).
+#[pyfunction]
+#[pyo3(signature = (entry, read, package=None))]
+fn document_bibliography<'py>(
+    py: Python<'py>,
+    entry: &str,
+    read: &Bound<'py, PyAny>,
+    package: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyList>> {
+    if !read.is_callable() {
+        return Err(PyTypeError::new_err("read must be callable"));
+    }
+    let pkg = package_arg(py, package)?;
+    let failure = std::cell::RefCell::new(None);
+    let mut reader = py_reader(read, &failure);
+    let res = compile::bibliography(entry, &mut reader, pkg.as_ref());
+    if let Some(e) = failure.borrow_mut().take() {
+        return Err(e);
+    }
+    let list = PyList::empty(py);
+    for e in wrap(py, res)? {
+        let d = PyDict::new(py);
+        d.set_item("key", &e.key)?;
+        d.set_item("type", &e.typ)?;
+        let authors = PyList::empty(py);
+        for a in &e.authors {
+            authors.append((a.family.as_str(), a.given.as_str()))?;
+        }
+        d.set_item("authors", authors)?;
+        d.set_item("et_al", e.et_al)?;
+        d.set_item("year", &e.year)?;
+        d.set_item("title", &e.title)?;
+        d.set_item("container", &e.container)?;
+        d.set_item("label", cite::label(&e))?;
+        list.append(d)?;
+    }
+    Ok(list)
+}
+
 /// Internal: one authorised retrieval of a document's declared variable (public `test_source`).
 #[pyfunction]
 #[pyo3(signature = (entry, read, name, host_policy, library_policy, transport, retrieved_at,
@@ -2238,6 +2277,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(package_open_age, &internal)?)?;
     internal.add_function(wrap_pyfunction!(compile_document, &internal)?)?;
     internal.add_function(wrap_pyfunction!(validate_document_sources, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(document_bibliography, &internal)?)?;
     internal.add_function(wrap_pyfunction!(test_document_source, &internal)?)?;
     internal.add_function(wrap_pyfunction!(document_source_policy, &internal)?)?;
     internal.add_function(wrap_pyfunction!(age_is, &internal)?)?;

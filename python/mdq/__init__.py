@@ -7,7 +7,7 @@ from mdq._native import (AmbiguousReferenceError, CalcError, DuplicateIdError, I
 from mdq._api import (CalcBlock, CalcValue, DeclaredValue, DirectoryFS, Evaluation, MemoryFS, Observation, PackageFS,
                       Result, SourceDeclaration, SourcePolicy, SourceRequest, Unit, UnitCatalogue, compile, evaluate,
                       source_policy, test_source, unit_catalogue, validate_sources, encrypt, decrypt, recipient_of,
-                      Block, outline)
+                      Block, outline, BibEntry, bibliography)
 
 __version__: str = version_info()["package"]
 __all__ = ["MdqError", "version_info", "__version__", "compile", "evaluate", "MemoryFS", "DirectoryFS",
@@ -15,6 +15,7 @@ __all__ = ["MdqError", "version_info", "__version__", "compile", "evaluate", "Me
            "unit_catalogue",
            "PackageFS", "SourceDeclaration", "validate_sources", "test_source",
            "SourcePolicy", "SourceRequest", "source_policy", "encrypt", "decrypt", "recipient_of", "Block", "outline",
+           "BibEntry", "bibliography",
            "ReferenceFailure", "SourceError", "UndefinedVariableError", "MetadataError", "InvalidSyntaxError",
            "UnsupportedFeatureError", "SecurityDeniedError", "CalcError", "ResourceLimitError", "MissingImportError",
            "ImportCycleError", "AmbiguousReferenceError", "UnresolvedReferenceError", "DuplicateIdError",

@@ -452,3 +452,15 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
   outside its segments). Enough for R15; a container tree for lists can come later if needed.
 - Tests: `tests/unit/test_e8_f81h_outline.py` (15). Full suite 5828 passed; the known environmental failure
   `test_e3_f34b_attr_vars.py::test_round_trip_through_the_opener` (also on master here) deselected.
+
+## E8.1i Bibliography entries in the public API (for mdq_reader R17)
+- The reader's citation picker lists the entries a document can cite, searched by author, title or year. It must not
+  parse BibTeX or CSL JSON itself. `mdq.bibliography(entry, fs) -> tuple[BibEntry, ...]` returns the entries of every
+  bibliography the document's effective metadata declares (`bibliography:`, the same layer resolution as compile),
+  in file order then entry order.
+- Offline, like `validate_sources`: only the document's metadata files and the bibliographies are read; imports are
+  not followed. Errors are the ones compiling a citation raises: missing file, wrong extension, malformed entries
+  (path = the bibliography), and a key defined twice (`MDQ_DUPLICATE_ID`).
+- `BibEntry`: key, type, authors as (family, given) pairs, et_al, year, title, container, and `label`, the name a
+  citation shows before its year (`cite::label`, now public in the core), so a host shows the same text as the export.
+- Tests: `tests/unit/test_e8_f81i_bibliography.py` (10). Full suite 5839 passed.

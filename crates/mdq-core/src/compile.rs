@@ -542,6 +542,25 @@ pub fn validate_sources(entry: &str, read: Read<'_>, package: Option<&PackageInf
     data::declarations(&m.value, &m.provenance)
 }
 
+/// E8.1i: the entries of every bibliography the document declares (`bibliography:` in any metadata
+/// file), in file order then entry order, read and parsed offline. A key defined twice is the same
+/// `MDQ_DUPLICATE_ID` that compiling a citation would raise.
+pub fn bibliography(entry: &str, read: Read<'_>, package: Option<&PackageInfo>) -> Res<Vec<crate::cite::Entry>> {
+    let g = gather(entry, read, package)?;
+    let m = files_metadata(&g)?;
+    let bibs = data::load_bibliographies(&m.value, &m.provenance, &mut |p| read_text(read, p))?;
+    let mut out: Vec<crate::cite::Entry> = Vec::new();
+    for (f, t) in &bibs {
+        for e in crate::cite::bib_parse(t, *f)? {
+            if out.iter().any(|o| o.key == e.key) {
+                return Err(Diagnostic::new(Code::DuplicateId, format!("citation key {:?} is defined twice", e.key)));
+            }
+            out.push(e);
+        }
+    }
+    Ok(out)
+}
+
 /// The document's network requests: the manifest's, then `requirements`/`security` of every
 /// metadata file. They are combined most-restrictively by `policy_intersect_docs`.
 /// Each entry is (file name, request layer); a package manifest is named `manifest.yaml`.

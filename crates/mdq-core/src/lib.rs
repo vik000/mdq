@@ -34,6 +34,7 @@ pub mod rich;
 pub mod source;
 pub mod unitab;
 pub mod units;
+pub mod uses;
 pub mod utf8;
 pub mod vars;
 pub mod version;

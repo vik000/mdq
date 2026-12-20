@@ -504,3 +504,16 @@ Per feature. Veto by editing or telling me. Test-plan gap rows (G-numbers) in `d
   container or calc block raises with its line: a host never acts on a partial list.
 - Calc blocks inside `:::for` would be evaluated once per item by the compiler; their names are listed once (the
   source has them once).
+
+## E8.1l Condition report in the public API (for mdq_reader R26)
+- The reader's block editor shows every part of a page, also the ones a `:::if` hides, and must say which are hidden
+  now without evaluating conditions itself. `Result.conditions` / `Evaluation.conditions` list every `:::if` and
+  `:::for` container of the files compiled (entry first, then imports as read) as `mdq.Condition(path, line, kind,
+  reached, included)`, counted by the evaluator while it runs, so the report always agrees with the output.
+- `reached`: times the container was evaluated; 0 inside an excluded branch or a loop over an empty list (it was never
+  looked at, as spec 6 requires). `included`: for `if`, times its body was kept; for `for`, repetitions in all. An
+  `if` inside a `for` is evaluated once per item, so counts, not one boolean.
+- A file transcluded more than once is evaluated once (its text is reused), so it is reported once.
+- Container fences open on distinct lines, so (path, line) names a container. `kind` is the container name.
+- `Evaluation` gains a defaulted field, so `Result`'s fields are now `..., values, conditions, markdown`: build a
+  `Result` by keyword (the library does). Nothing else about compiling changes. Errors still raise (no partial list).

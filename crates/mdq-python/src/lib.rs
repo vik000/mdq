@@ -1985,6 +1985,18 @@ fn compile_document<'py>(
         blocks.append(d)?;
     }
     out.set_item("calc", blocks)?;
+    // E8.1l: every if/for container and what was done with it
+    let conditions = PyList::empty(py);
+    for f in &r.conditions {
+        let d = PyDict::new(py);
+        d.set_item("path", &f.path)?;
+        d.set_item("line", f.condition.line)?;
+        d.set_item("kind", &f.condition.kind)?;
+        d.set_item("reached", f.condition.reached)?;
+        d.set_item("included", f.condition.included)?;
+        conditions.append(d)?;
+    }
+    out.set_item("conditions", conditions)?;
     let values = PyList::empty(py);
     for v in &r.values {
         let d = PyDict::new(py);

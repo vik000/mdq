@@ -178,11 +178,23 @@ class DeclaredValue:
 
 
 @dataclass(frozen=True)
+class Condition:
+    """One `:::if` or `:::for` container of a compiled file and what compiling did with it (E8.1l), so a host can
+    show which parts are hidden without evaluating conditions itself."""
+    path: str  # root-relative file the container is in (the entry, or an imported file)
+    line: int  # 1-based line of the container's opening fence in that file
+    kind: str  # "if" | "for"
+    reached: int  # times it was evaluated: 0 inside an excluded branch or a loop over an empty list
+    included: int  # "if": times its body was kept; "for": times its body was repeated in all
+
+
+@dataclass(frozen=True)
 class Evaluation:
     metadata: JsonDict
     provenance: Tuple[Tuple[str, str], ...]
     calc: Tuple[CalcBlock, ...]
     values: Tuple[DeclaredValue, ...]
+    conditions: Tuple[Condition, ...] = ()  # E8.1l: every if/for container, entry file first
 
 
 @dataclass(frozen=True)
@@ -289,6 +301,10 @@ def _values(raw: List[JsonDict]) -> Tuple[DeclaredValue, ...]:
     return tuple(DeclaredValue(**v) for v in raw)
 
 
+def _conditions(raw: List[JsonDict]) -> Tuple[Condition, ...]:
+    return tuple(Condition(**c) for c in raw)
+
+
 def _observation(o: JsonDict) -> Observation:
     return Observation(o["id"], o["from"], o["to"], o["rate"], o["observed_at"], o["provider"], o["market"])
 
@@ -323,7 +339,8 @@ def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[M
     Decimal, never float); they also fill declared host-supplied variables. `snapshot` holds recorded
     values for declared source variables (never fetched here). `observations`/`valuation`/`market`/`pins`
     are FX data for currency conversions in calc. `calc_blocks="remove"` leaves ```calc blocks out of the
-    output, `"keep"` keeps their source; their results are always in `Result.calc`.
+    output, `"keep"` keeps their source; their results are always in `Result.calc`. `Result.conditions` lists
+    every `:::if`/`:::for` container with what was done with it (kept, left out, repeated n times).
     `compile(pkg)` compiles a PackageFS's entrypoint; an encrypted package needs `allow_plaintext=True`.
     """
     if calc_blocks not in ("remove", "keep"):
@@ -332,17 +349,18 @@ def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[M
         raise TypeError("allow_plaintext must be a bool")
     r = _run(entry, fs, inputs, limits, _data(snapshot, observations, valuation, market, pins),
              profile=profile, keep_calc=calc_blocks == "keep", markdown=True, allow_plaintext=allow_plaintext)
-    return Result(r["metadata"], tuple(map(tuple, r["provenance"])), _blocks(r["calc"]), _values(r["values"]),
-                  r["markdown"])
+    return Result(metadata=r["metadata"], provenance=tuple(map(tuple, r["provenance"])), calc=_blocks(r["calc"]),
+                  values=_values(r["values"]), conditions=_conditions(r["conditions"]), markdown=r["markdown"])
 
 
 def evaluate(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[Mapping[str, Any]] = None,
              limits: Optional[Mapping[str, int]] = None, snapshot: Optional[Sequence[JsonDict]] = None,
              observations: Optional[Sequence[Mapping[str, str]]] = None, valuation: Optional[str] = None,
              market: Optional[str] = None, pins: Optional[Mapping[str, Mapping[str, str]]] = None) -> Evaluation:
-    """Like `compile`, but returns only the data (metadata, calc results, declared values); no Markdown."""
+    """Like `compile`, but returns only the data (metadata, calc results, declared values, conditions); no Markdown."""
     r = _run(entry, fs, inputs, limits, _data(snapshot, observations, valuation, market, pins), markdown=False)
-    return Evaluation(r["metadata"], tuple(map(tuple, r["provenance"])), _blocks(r["calc"]), _values(r["values"]))
+    return Evaluation(r["metadata"], tuple(map(tuple, r["provenance"])), _blocks(r["calc"]), _values(r["values"]),
+                      _conditions(r["conditions"]))
 
 
 def validate_sources(entry: Entry, fs: Optional[FileSystem] = None) -> Tuple[SourceDeclaration, ...]:

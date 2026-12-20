@@ -23,7 +23,7 @@
 
 use crate::blocks::{line_bounds, parse, Kind};
 use crate::calc::eval::{evaluate_source, parse_host_values, EvalResult, Value};
-use crate::containers::container_eval_deferred;
+use crate::containers::{container_eval_report, Condition};
 use crate::data::{self, Resolved};
 use crate::decimal::Decimal;
 use crate::diag::{Code, Diagnostic};
@@ -109,6 +109,16 @@ pub struct Compiled {
     pub calc: Vec<CalcBlock>,
     /// Declared variables (E6.1) with their values, in declaration order.
     pub values: Vec<Resolved>,
+    /// Every `if`/`for` container of the files evaluated (entry first, then imports in the order
+    /// they were read), with what was done with it (E8.1l).
+    pub conditions: Vec<FileCondition>,
+}
+
+/// A `Condition` and the root-relative file it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCondition {
+    pub path: String,
+    pub condition: Condition,
 }
 
 const RESERVED: [&str; 2] = ["document", "calc"];
@@ -393,6 +403,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
     let originals: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
     originals.borrow_mut().insert(entry.clone(), text.clone());
     let table: RefCell<Vec<xref::Reference>> = RefCell::new(Vec::new());
+    let conds: RefCell<Vec<FileCondition>> = RefCell::new(Vec::new());
     // Full text of a file (cached), for resolving reference targets.
     let lookup = |p: &str| -> Res<Option<String>> {
         if let Some(t) = originals.borrow().get(p) {
@@ -410,8 +421,20 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
         // Container fences split the source into separate blocks (G31), so blank them for this check
         // (line numbers are unchanged); otherwise `b ^p1` followed by `:::` would not end a paragraph.
         refs::build(&blank_fence_lines(sp.body), sp.body_line).map_err(|d| in_file(d, path))?;
-        let body = container_eval_deferred(sp.body, &scope, "calc", sp.body_line, opts.max_iterations)
+        let (body, found) = container_eval_report(sp.body, &scope, "calc", sp.body_line, opts.max_iterations)
             .map_err(|d| in_file(d, path))?;
+        // One entry per container of a file, even if the file were evaluated more than once.
+        let mut all = conds.borrow_mut();
+        for c in found {
+            match all.iter_mut().find(|f| f.path == path && f.condition.line == c.line) {
+                Some(f) => {
+                    f.condition.reached += c.reached;
+                    f.condition.included += c.included;
+                }
+                None => all.push(FileCondition { path: path.to_string(), condition: c }),
+            }
+        }
+        drop(all);
         let body = xref::mark_references(&body, sp.body_line, path, &mut |p| lookup(p), &mut table.borrow_mut())?;
         // Keep the original frontmatter lines so `import_expand` counts file lines correctly.
         let t = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -481,7 +504,8 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
     } else {
         None
     };
-    Ok(Compiled { markdown, metadata: effective, provenance: merged.provenance, calc: blocks, values })
+    let conditions = conds.into_inner();
+    Ok(Compiled { markdown, metadata: effective, provenance: merged.provenance, calc: blocks, values, conditions })
 }
 
 /// The entry file and its metadata layers (step 1 and the file part of step 2).

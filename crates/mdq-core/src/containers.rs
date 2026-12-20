@@ -296,6 +296,29 @@ fn valid_name(name: &str, dotted: bool) -> bool {
     }
 }
 
+/// One `if` or `for` container of a source file and what evaluating the file did with it (E8.1l), so a
+/// host can show which parts are hidden without evaluating conditions itself.
+/// `reached`: how many times the container was evaluated (0 when it sits in an excluded `if` branch or
+/// a loop over an empty list). `included`: for `if`, how many of those times its body was kept; for
+/// `for`, how many times its body was repeated in all.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Condition {
+    pub kind: String,
+    pub line: u32,
+    pub reached: u32,
+    pub included: u32,
+}
+
+/// Every `if`/`for` container of `nodes` (nested ones too), in source order, with zero counts.
+fn conditions_of(nodes: &[Container], out: &mut Vec<Condition>) {
+    for n in nodes {
+        if n.name == "if" || n.name == "for" {
+            out.push(Condition { kind: n.name.clone(), line: n.line, reached: 0, included: 0 });
+        }
+        conditions_of(&n.children, out);
+    }
+}
+
 struct Ev<'t> {
     c: &'t [char],
     starts: &'t [usize],
@@ -303,9 +326,19 @@ struct Ev<'t> {
     iterations: usize,
     max_iterations: usize,
     size: usize,
+    conds: Vec<Condition>,
 }
 
 impl<'t> Ev<'t> {
+    /// Count one evaluation of the container opened on `line` (`included`: body kept or repeated n times).
+    fn count(&mut self, line: u32, included: u32) {
+        // Two containers never open on the same line, so the line names one.
+        if let Some(c) = self.conds.iter_mut().find(|c| c.line == line) {
+            c.reached += 1;
+            c.included += included;
+        }
+    }
+
     fn line_of(&self, pos: usize) -> u32 {
         let idx = match self.starts.binary_search(&pos) {
             Ok(i) => i,
@@ -429,7 +462,9 @@ impl<'t> Ev<'t> {
                         .at_position(n.line, 1));
                 }
             };
-            if got == a[1] {
+            let kept = got == a[1];
+            self.count(n.line, u32::from(kept));
+            if kept {
                 self.range(n.body_start, n.body_end, &n.children, scope, out)?;
             }
         } else if n.name == "for" {
@@ -452,6 +487,7 @@ impl<'t> Ev<'t> {
                     1,
                 ));
             }
+            self.count(n.line, items.len() as u32);
             for item in items {
                 self.iterations += 1;
                 if self.iterations > self.max_iterations {
@@ -479,20 +515,33 @@ impl<'t> Ev<'t> {
 
 /// Resolve `if`/`for` containers and interpolate everything else (see G31).
 pub fn container_eval(text: &str, vars_yaml: &Yaml, first_line: u32, max_iterations: usize) -> Res<String> {
-    eval_with(text, Scope::new(vars_yaml), first_line, max_iterations)
+    eval_with(text, Scope::new(vars_yaml), first_line, max_iterations).map(|(out, _)| out)
 }
 
 /// `container_eval`, leaving `{{defer.*}}` references in place for a later pass (see `Scope`).
 pub fn container_eval_deferred(text: &str, vars_yaml: &Yaml, defer: &str, first_line: u32, max_iterations: usize) -> Res<String> {
+    eval_with(text, Scope::deferring(vars_yaml, defer), first_line, max_iterations).map(|(out, _)| out)
+}
+
+/// `container_eval_deferred`, also reporting every `if`/`for` container and what was done with it (E8.1l).
+pub fn container_eval_report(
+    text: &str,
+    vars_yaml: &Yaml,
+    defer: &str,
+    first_line: u32,
+    max_iterations: usize,
+) -> Res<(String, Vec<Condition>)> {
     eval_with(text, Scope::deferring(vars_yaml, defer), first_line, max_iterations)
 }
 
-fn eval_with(text: &str, mut scope: Scope<'_>, first_line: u32, max_iterations: usize) -> Res<String> {
+fn eval_with(text: &str, mut scope: Scope<'_>, first_line: u32, max_iterations: usize) -> Res<(String, Vec<Condition>)> {
     let tree = container_parse(text, first_line)?;
     let c: Vec<char> = text.chars().collect();
     let (starts, _ends) = blocks::line_bounds(&c);
-    let mut ev = Ev { c: &c, starts: &starts, first_line, iterations: 0, max_iterations, size: 0 };
+    let mut conds = Vec::new();
+    conditions_of(&tree, &mut conds);
+    let mut ev = Ev { c: &c, starts: &starts, first_line, iterations: 0, max_iterations, size: 0, conds };
     let mut out = String::with_capacity(text.len());
     ev.range(0, c.len(), &tree, &mut scope, &mut out)?;
-    Ok(out)
+    Ok((out, ev.conds))
 }

@@ -5,6 +5,11 @@
 //! heading, or one block, verbatim. The host reads files through a callback; every path is read at
 //! most once. Cycles are detected on (path, line range) frames, so a section only cycles when it
 //! really contains the import.
+//!
+//! E8.1m: a target that is a package (`![[report.mdq]]`) embeds the package's page. The host-side
+//! `entry_of` callback names the entrypoint member of such a target, and the embed then reads
+//! `report.mdq/<entrypoint>`: links and images inside it are rebased from the package's own folder,
+//! and its own embeds read the package's other members.
 
 use crate::blocks::{line_bounds, parse, Kind, Leaf};
 use crate::diag::{Code, Diagnostic};
@@ -228,6 +233,8 @@ fn leaf_embed(src: &Src, leaf: &Leaf) -> Res<Option<Embed>> {
 
 struct Ctx<'a> {
     read: &'a mut dyn FnMut(&str) -> Res<Option<String>>,
+    /// E8.1m: for a target that is a package, its entrypoint member (else `None`).
+    entry_of: &'a mut dyn FnMut(&str) -> Res<Option<String>>,
     cache: HashMap<String, Rc<Src>>,
     limits: Limits,
     expansions: usize,
@@ -337,6 +344,11 @@ impl<'a> Ctx<'a> {
         }
         let dir = src.path.rsplit_once('/').map(|x| x.0).unwrap_or("");
         let target = path_normalise(dir, &e.path).map_err(|d| locate(d, &src.path, e.dline, e.dcol))?;
+        // E8.1m: a package embeds its page (the entrypoint member, read from inside the package).
+        let target = match (self.entry_of)(&target).map_err(|d| locate(d, &src.path, e.dline, e.dcol))? {
+            Some(member) => format!("{}/{}", target, member),
+            None => target,
+        };
         let t = self.load(&target, src, e)?;
         let (ra, rb) = match &e.frag {
             None => (0, t.n()),
@@ -380,6 +392,18 @@ pub fn import_expand(
     read: &mut dyn FnMut(&str) -> Res<Option<String>>,
     limits: Limits,
 ) -> Res<Expanded> {
+    import_expand_with(text, path, read, &mut |_| Ok(None), limits)
+}
+
+/// `import_expand`, where `entry_of(target)` names the entrypoint member of a target that is a
+/// package (E8.1m), so the embed reads `target/<member>` instead of the archive itself.
+pub fn import_expand_with(
+    text: &str,
+    path: &str,
+    read: &mut dyn FnMut(&str) -> Res<Option<String>>,
+    entry_of: &mut dyn FnMut(&str) -> Res<Option<String>>,
+    limits: Limits,
+) -> Res<Expanded> {
     if text.len() > MAX_INPUT {
         return Err(Diagnostic::new(Code::ResourceLimit, "input is larger than 16 MiB"));
     }
@@ -387,6 +411,7 @@ pub fn import_expand(
     let rs = Rc::new(Src::new(&root, text)?);
     let mut ctx = Ctx {
         read,
+        entry_of,
         cache: HashMap::new(),
         limits,
         expansions: 0,

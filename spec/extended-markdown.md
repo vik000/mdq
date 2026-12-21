@@ -20,6 +20,7 @@ MDQ directives MUST NOT be interpreted inside fenced/indented code, inline code,
 - `![[path.md]]` transcludes the full source body, excluding YAML frontmatter.
 - `![[path.md#Heading]]` transcludes a heading and its section up to the next heading of equal or higher level.
 - `![[path.md#^block-id]]` transcludes a uniquely identified block.
+- `![[name.mdq]]` (with or without `#Heading` / `#^block-id`), where `name.mdq` is a package (package.md), transcludes the package's page: its entrypoint, read from inside the archive. It behaves as an embed of `name.mdq/<entrypoint>`: relative links and images in it resolve inside the package, and its own embeds read the package's members, never files outside the archive. `name.mdq/<member>` addresses one member. An encrypted package (`.mdq.age`) cannot be transcluded (`MDQ_SECURITY_DENIED`); a package that cannot be opened fails at the embed with the package's path. A `.mdq` file that is plain text is transcluded as text.
 - `[[path.md]]`, `[[path.md#Heading]]`, `[[path.md#^block-id]]` produce links, not embedded content.
 - `[[path.md#Heading|Label]]` sets the visible label.
 - `^block-id` at the end of a paragraph identifies that paragraph; the identifier marker is omitted from compiled output. IDs match `[A-Za-z][A-Za-z0-9_-]*` and MUST be unique per source document.

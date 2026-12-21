@@ -413,7 +413,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
         if lower.ends_with(".mdq.age") {
             return Err(Diagnostic::new(
                 Code::SecurityDenied,
-                format!("{} is an encrypted package: it cannot be embedded (open it on its own)", p),
+                format!("{} is an encrypted package: it cannot be embedded or linked into (open it on its own)", p),
             ));
         }
         let mut opened = None;
@@ -454,6 +454,14 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
             Some(bytes) => Ok(Some(utf8::decode(&bytes).map_err(|d| in_file(d, p))?)),
         }
     };
+    // E8.1n: the text of a page a reference (`[[report.mdq#Results]]`) points at. A package is read
+    // as its own page (its entrypoint), never as text: the archive's bytes are not UTF-8.
+    let page_text = |p: &str| -> Res<Option<String>> {
+        if let Some(pkg) = open_package(p)? {
+            return read_text_any(&format!("{}/{}", p, pkg.entrypoint_member));
+        }
+        read_text_any(p)
+    };
     let originals: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
     originals.borrow_mut().insert(entry.clone(), text.clone());
     let table: RefCell<Vec<xref::Reference>> = RefCell::new(Vec::new());
@@ -463,7 +471,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
         if let Some(t) = originals.borrow().get(p) {
             return Ok(Some(t.clone()));
         }
-        let t = read_text_any(p)?;
+        let t = page_text(p)?;
         if let Some(t) = &t {
             originals.borrow_mut().insert(p.to_string(), t.clone());
         }
@@ -546,7 +554,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
     let mut lookup2 = |p: &str| -> Res<Option<String>> {
         match originals.get(p) {
             Some(t) => Ok(Some(t.clone())),
-            None => read_text(&mut **read_cell.borrow_mut(), p),
+            None => page_text(p),
         }
     };
     let text3 = xref::resolve_placeholders(&text3, &refs_table, &block_anchors, &heads, &path_of, &entry, &mut lookup2)?;

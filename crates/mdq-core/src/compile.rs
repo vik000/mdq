@@ -30,7 +30,8 @@ use crate::diag::{Code, Diagnostic};
 use crate::export::{export_markdown, Profile};
 use crate::frontmatter;
 use crate::fx::FxContext;
-use crate::imports::{import_expand, Expanded, Limits};
+use crate::imports::{import_expand_with, Expanded, Limits};
+use crate::manifest::{package_open, Package};
 use crate::meta::{cascade_values, Cascade, Layer, Merged};
 use crate::paths::path_normalise;
 use crate::refs;
@@ -44,6 +45,7 @@ use crate::vars::interpolate;
 use crate::version::{check_required, SYNTAX_VERSION};
 use crate::yaml::Yaml;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 type Res<T> = Result<T, Diagnostic>;
 
@@ -400,6 +402,58 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
     // `read` is shared by the import reader and the reference resolver: a RefCell checks at run time
     // that the two never borrow it at the same moment (each borrow ends before the next starts).
     let read_cell = RefCell::new(read);
+    // E8.1m: packages that are embedded (`![[report.mdq]]`), opened once each. A path inside one
+    // (`report.mdq/document.md`) is read from the package's members, never from the folder.
+    let packages: RefCell<HashMap<String, Option<Rc<Package>>>> = RefCell::new(HashMap::new());
+    let open_package = |p: &str| -> Res<Option<Rc<Package>>> {
+        if let Some(found) = packages.borrow().get(p) {
+            return Ok(found.clone());
+        }
+        let lower = p.to_lowercase();
+        if lower.ends_with(".mdq.age") {
+            return Err(Diagnostic::new(
+                Code::SecurityDenied,
+                format!("{} is an encrypted package: it cannot be embedded (open it on its own)", p),
+            ));
+        }
+        let mut opened = None;
+        if lower.ends_with(".mdq") {
+            let bytes = (&mut **read_cell.borrow_mut())(p)?;
+            if let Some(b) = bytes {
+                if b.starts_with(b"PK\x03\x04") || b.starts_with(b"PK\x05\x06") || crate::age::is_age(&b) {
+                    let pkg = package_open(&b, &crate::zip::ZipLimits::defaults()).map_err(|d| {
+                        let mut d = in_file(Diagnostic { path: None, ..d }, p);
+                        d.message = format!("the embedded package cannot be opened: {}", d.message);
+                        d
+                    })?;
+                    opened = Some(Rc::new(pkg));
+                }
+            }
+        }
+        packages.borrow_mut().insert(p.to_string(), opened.clone());
+        Ok(opened)
+    };
+    // Read a path, from inside a package when one of its folders is a package.
+    let read_any = |p: &str| -> Res<Option<Vec<u8>>> {
+        let parts: Vec<&str> = p.split('/').collect();
+        for i in 1..parts.len() {
+            let prefix = parts[..i].join("/");
+            if !prefix.to_lowercase().ends_with(".mdq") {
+                continue;
+            }
+            if let Some(pkg) = open_package(&prefix)? {
+                let want = crate::paths::path_identity(&parts[i..].join("/"));
+                return Ok(pkg.files.iter().find(|(n, _)| crate::paths::path_identity(n) == want).map(|(_, d)| d.clone()));
+            }
+        }
+        (&mut **read_cell.borrow_mut())(p)
+    };
+    let read_text_any = |p: &str| -> Res<Option<String>> {
+        match read_any(p)? {
+            None => Ok(None),
+            Some(bytes) => Ok(Some(utf8::decode(&bytes).map_err(|d| in_file(d, p))?)),
+        }
+    };
     let originals: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
     originals.borrow_mut().insert(entry.clone(), text.clone());
     let table: RefCell<Vec<xref::Reference>> = RefCell::new(Vec::new());
@@ -409,7 +463,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
         if let Some(t) = originals.borrow().get(p) {
             return Ok(Some(t.clone()));
         }
-        let t = read_text(&mut **read_cell.borrow_mut(), p)?;
+        let t = read_text_any(p)?;
         if let Some(t) = &t {
             originals.borrow_mut().insert(p.to_string(), t.clone());
         }
@@ -443,7 +497,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
     };
     let root_eval = eval_file(&entry, &text)?;
     let mut import_read = |p: &str| -> Res<Option<String>> {
-        let t = read_text(&mut **read_cell.borrow_mut(), p)?;
+        let t = read_text_any(p)?;
         match t {
             None => Ok(None),
             Some(t) => {
@@ -452,7 +506,8 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
             }
         }
     };
-    let ex = import_expand(&root_eval, &entry, &mut import_read, opts.imports)?;
+    let mut entry_of = |p: &str| -> Res<Option<String>> { Ok(open_package(p)?.map(|pkg| pkg.entrypoint_member.clone())) };
+    let ex = import_expand_with(&root_eval, &entry, &mut import_read, &mut entry_of, opts.imports)?;
     let originals = originals.into_inner();
 
     // 5. calc blocks

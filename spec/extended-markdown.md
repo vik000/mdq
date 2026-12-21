@@ -17,7 +17,7 @@ MDQ directives MUST NOT be interpreted inside fenced/indented code, inline code,
 
 ## 3. Composition and links
 
-- `![[path.md]]` transcludes the full source body, excluding YAML frontmatter.
+- `![[path.md]]` transcludes the full source body, excluding YAML frontmatter. The transcluded file's own plain `variables:` values (from its frontmatter) are in scope inside its body for names the document does not define: the document's values win, so a page can serve as a template. Declared variables (`type`/`source`) of a transcluded file are not brought along; only the document resolves declarations.
 - `![[path.md#Heading]]` transcludes a heading and its section up to the next heading of equal or higher level.
 - `![[path.md#^block-id]]` transcludes a uniquely identified block.
 - `![[name.mdq]]` (with or without `#Heading` / `#^block-id`), where `name.mdq` is a package (package.md), transcludes the package's page: its entrypoint, read from inside the archive. It behaves as an embed of `name.mdq/<entrypoint>`: relative links and images in it resolve inside the package, and its own embeds read the package's members, never files outside the archive. `name.mdq/<member>` addresses one member. An encrypted package (`.mdq.age`) cannot be transcluded (`MDQ_SECURITY_DENIED`); a package that cannot be opened fails at the embed with the package's path. A `.mdq` file that is plain text is transcluded as text.

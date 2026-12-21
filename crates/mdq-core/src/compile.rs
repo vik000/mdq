@@ -236,6 +236,34 @@ fn scope_and_inputs(meta: &Yaml, vars: &Yaml) -> Res<(Yaml, HashMap<String, Valu
     Ok((Yaml::Map(scope), calc_in))
 }
 
+/// E8.1o: the scope an embedded page is evaluated with: the document's `scope`, plus each plain
+/// value under `variables:` in the page's own frontmatter whose name the document does not define.
+/// A declared variable (`type:`/`source:`) of the page is not brought along: only the document
+/// resolves declarations. `None` when the page adds nothing.
+fn embedded_scope(scope: &Yaml, frontmatter: Option<&str>, line: u32) -> Res<Option<Yaml>> {
+    let Some(fm) = frontmatter else { return Ok(None) };
+    let meta = crate::yaml::load(fm, true, line)?;
+    let own = match get(&meta, "variables") {
+        None | Some(Yaml::Null) => return Ok(None),
+        Some(Yaml::Map(e)) => e.clone(),
+        Some(_) => return Err(meta_err("variables must be a mapping")),
+    };
+    let only = Yaml::Map(vec![("variables".to_string(), Yaml::Map(own.clone()))]);
+    let declared: Vec<String> = data::declarations(&only, &[])?.into_iter().map(|d| d.name).collect();
+    let Yaml::Map(mut entries) = scope.clone() else { return Ok(None) };
+    let before = entries.len();
+    for (k, v) in own {
+        if RESERVED.contains(&k.as_str()) {
+            return Err(meta_err(format!("variables.{} uses a reserved namespace ({})", k, RESERVED.join(", "))));
+        }
+        if declared.contains(&k) || entries.iter().any(|(n, _)| *n == k) {
+            continue;
+        }
+        entries.push((k, v));
+    }
+    Ok((entries.len() > before).then_some(Yaml::Map(entries)))
+}
+
 /// A declared number with a unit must be usable by calc: the unit is a catalogue unit or a
 /// currency code, otherwise the declaration is refused (never silently invisible to calc).
 fn check_units(values: &[Resolved]) -> Res<()> {
@@ -483,7 +511,10 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
         // Container fences split the source into separate blocks (G31), so blank them for this check
         // (line numbers are unchanged); otherwise `b ^p1` followed by `:::` would not end a paragraph.
         refs::build(&blank_fence_lines(sp.body), sp.body_line).map_err(|d| in_file(d, path))?;
-        let (body, found) = container_eval_report(sp.body, &scope, "calc", sp.body_line, opts.max_iterations)
+        // E8.1o: an embedded page brings its own variables: the plain values under `variables:` in
+        // its frontmatter fill in names the document does not define (the document's values win).
+        let own = if path == entry { None } else { embedded_scope(&scope, sp.frontmatter.as_deref(), sp.frontmatter_line).map_err(|d| in_file(d, path))? };
+        let (body, found) = container_eval_report(sp.body, own.as_ref().unwrap_or(&scope), "calc", sp.body_line, opts.max_iterations)
             .map_err(|d| in_file(d, path))?;
         // One entry per container of a file, even if the file were evaluated more than once.
         let mut all = conds.borrow_mut();

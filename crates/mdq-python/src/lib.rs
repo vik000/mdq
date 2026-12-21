@@ -1900,7 +1900,7 @@ fn calc_value_dict<'py>(py: Python<'py>, r: &mdq_core::calc::eval::EvalResult, d
 #[pyo3(signature = (entry, read, inputs=None, profile="commonmark", keep_calc=false, markdown=true,
                     max_iterations=10000, max_depth=64, max_expansions=10000, max_bytes=16777216,
                     snapshot=None, observations=None, valuation=None, market=None, pins=None,
-                    package=None, allow_plaintext=false))]
+                    package=None, allow_plaintext=false, names=None, keep_missing_links=false))]
 #[allow(clippy::too_many_arguments)]
 fn compile_document<'py>(
     py: Python<'py>,
@@ -1921,6 +1921,8 @@ fn compile_document<'py>(
     pins: Option<std::collections::HashMap<String, std::collections::HashMap<String, String>>>,
     package: Option<&Bound<'py, PyAny>>,
     allow_plaintext: bool,
+    names: Option<std::collections::HashMap<String, String>>,
+    keep_missing_links: bool,
 ) -> PyResult<Bound<'py, PyDict>> {
     if !read.is_callable() {
         return Err(PyTypeError::new_err("read must be callable"));
@@ -1960,6 +1962,8 @@ fn compile_document<'py>(
         max_iterations,
         package: package_arg(py, package)?,
         allow_plaintext,
+        link_names: names.unwrap_or_default(),
+        keep_missing_links,
     };
     let res = compile::compile(entry, &mut reader, &inputs_yaml, &snap, &fx_ctx, &opts);
     if let Some(e) = failure.borrow_mut().take() {
@@ -1997,6 +2001,19 @@ fn compile_document<'py>(
         conditions.append(d)?;
     }
     out.set_item("conditions", conditions)?;
+    // E8.1p: references kept although their target is missing
+    let unresolved = PyList::empty(py);
+    for u in &r.unresolved {
+        let d = PyDict::new(py);
+        d.set_item("path", &u.path)?;
+        d.set_item("line", u.line)?;
+        d.set_item("column", u.column)?;
+        d.set_item("target", &u.target)?;
+        d.set_item("file", &u.file)?;
+        d.set_item("missing", &u.missing)?;
+        unresolved.append(d)?;
+    }
+    out.set_item("unresolved", unresolved)?;
     let values = PyList::empty(py);
     for v in &r.values {
         let d = PyDict::new(py);

@@ -189,6 +189,17 @@ class Condition:
 
 
 @dataclass(frozen=True)
+class UnresolvedLink:
+    """A `[[reference]]` kept as a link although its target is missing (E8.1p, `compile(missing_links="keep")`)."""
+    path: str  # root-relative file the reference is written in (the entry, or an embedded page)
+    line: int  # 1-based line of the `[[` in that file
+    column: int  # 1-based column of the `[[`
+    target: str  # the reference as written between `[[` and `]]`, without its `|label`
+    file: str  # root-relative path of the file it names (a name map's path when one matched)
+    missing: str  # "file" | "heading" | "block"
+
+
+@dataclass(frozen=True)
 class Evaluation:
     metadata: JsonDict
     provenance: Tuple[Tuple[str, str], ...]
@@ -200,6 +211,7 @@ class Evaluation:
 @dataclass(frozen=True)
 class Result(Evaluation):
     markdown: str = ""
+    unresolved: Tuple[UnresolvedLink, ...] = ()  # E8.1p: references kept although their target is missing
 
 
 @dataclass(frozen=True)
@@ -332,7 +344,8 @@ def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[M
             calc_blocks: str = "remove", limits: Optional[Mapping[str, int]] = None, allow_plaintext: bool = False,
             snapshot: Optional[Sequence[JsonDict]] = None, observations: Optional[Sequence[Mapping[str, str]]] = None,
             valuation: Optional[str] = None, market: Optional[str] = None,
-            pins: Optional[Mapping[str, Mapping[str, str]]] = None) -> Result:
+            pins: Optional[Mapping[str, Mapping[str, str]]] = None, names: Optional[Mapping[str, str]] = None,
+            missing_links: str = "error") -> Result:
     """Compile the document `entry` (root-relative) read from `fs` into portable Markdown.
 
     `inputs` are host values visible as `variables.<name>` (the top metadata layer; numbers as int or
@@ -342,15 +355,29 @@ def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[M
     output, `"keep"` keeps their source; their results are always in `Result.calc`. `Result.conditions` lists
     every `:::if`/`:::for` container with what was done with it (kept, left out, repeated n times).
     `compile(pkg)` compiles a PackageFS's entrypoint; an encrypted package needs `allow_plaintext=True`.
+
+    E8.1p, both off by default (spec 3): `names` is the host's name map for name-only references and embeds
+    (`[[setup]]`, `![[setup#Intro]]`): the name as written (no `/`) to a root-relative path, used only when the
+    relative path does not exist; mdq never searches for files. `missing_links="keep"` keeps a `[[reference]]` to
+    a missing file, heading or block as a link to the file it names and lists it in `Result.unresolved`, instead
+    of raising MissingImportError / UnresolvedReferenceError. Embeds of missing files still fail.
     """
     if calc_blocks not in ("remove", "keep"):
         raise ValueError("calc_blocks must be 'remove' or 'keep'")
+    if missing_links not in ("error", "keep"):
+        raise ValueError("missing_links must be 'error' or 'keep'")
+    if names is not None:
+        if not isinstance(names, Mapping) or not all(isinstance(k, str) and isinstance(v, str) for k, v in names.items()):
+            raise TypeError("names must map str to str")
+        names = dict(names)
     if not isinstance(allow_plaintext, bool):
         raise TypeError("allow_plaintext must be a bool")
     r = _run(entry, fs, inputs, limits, _data(snapshot, observations, valuation, market, pins),
-             profile=profile, keep_calc=calc_blocks == "keep", markdown=True, allow_plaintext=allow_plaintext)
+             profile=profile, keep_calc=calc_blocks == "keep", markdown=True, allow_plaintext=allow_plaintext,
+             names=names, keep_missing_links=missing_links == "keep")
     return Result(metadata=r["metadata"], provenance=tuple(map(tuple, r["provenance"])), calc=_blocks(r["calc"]),
-                  values=_values(r["values"]), conditions=_conditions(r["conditions"]), markdown=r["markdown"])
+                  values=_values(r["values"]), conditions=_conditions(r["conditions"]), markdown=r["markdown"],
+                  unresolved=tuple(UnresolvedLink(**u) for u in r["unresolved"]))
 
 
 def evaluate(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[Mapping[str, Any]] = None,

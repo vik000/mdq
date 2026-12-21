@@ -75,6 +75,12 @@ pub struct Options {
     pub package: Option<PackageInfo>,
     /// The host allows plaintext output of an encrypted package.
     pub allow_plaintext: bool,
+    /// E8.1p: the host's name map for name-only references and embeds (`[[setup]]`, `![[setup]]`):
+    /// the name as written to a root-relative path, used only when the relative path does not exist.
+    pub link_names: HashMap<String, String>,
+    /// E8.1p: keep `[[...]]` references whose file, heading or block is missing (reported in
+    /// `Compiled::unresolved`) instead of failing.
+    pub keep_missing_links: bool,
 }
 
 impl Default for Options {
@@ -87,6 +93,8 @@ impl Default for Options {
             max_iterations: 10_000,
             package: None,
             allow_plaintext: false,
+            link_names: HashMap::new(),
+            keep_missing_links: false,
         }
     }
 }
@@ -114,6 +122,8 @@ pub struct Compiled {
     /// Every `if`/`for` container of the files evaluated (entry first, then imports in the order
     /// they were read), with what was done with it (E8.1l).
     pub conditions: Vec<FileCondition>,
+    /// E8.1p: references kept although their target is missing (`Options::keep_missing_links`).
+    pub unresolved: Vec<xref::Unresolved>,
 }
 
 /// A `Condition` and the root-relative file it is in.
@@ -494,6 +504,7 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
     originals.borrow_mut().insert(entry.clone(), text.clone());
     let table: RefCell<Vec<xref::Reference>> = RefCell::new(Vec::new());
     let conds: RefCell<Vec<FileCondition>> = RefCell::new(Vec::new());
+    let unresolved: RefCell<Vec<xref::Unresolved>> = RefCell::new(Vec::new());
     // Full text of a file (cached), for resolving reference targets.
     let lookup = |p: &str| -> Res<Option<String>> {
         if let Some(t) = originals.borrow().get(p) {
@@ -528,7 +539,10 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
             }
         }
         drop(all);
-        let body = xref::mark_references(&body, sp.body_line, path, &mut |p| lookup(p), &mut table.borrow_mut())?;
+        let names = |n: &str| opts.link_names.get(n).cloned();
+        let ref_opts = xref::RefOptions { names: &names, keep_missing: opts.keep_missing_links };
+        let body = xref::mark_references(&body, sp.body_line, path, &mut |p| lookup(p), &mut table.borrow_mut(),
+                                         &ref_opts, &mut unresolved.borrow_mut())?;
         // Keep the original frontmatter lines so `import_expand` counts file lines correctly.
         let t = text.strip_prefix('\u{feff}').unwrap_or(text);
         let head = &t[..t.len() - sp.body.len()];
@@ -545,7 +559,25 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
             }
         }
     };
-    let mut entry_of = |p: &str| -> Res<Option<String>> { Ok(open_package(p)?.map(|pkg| pkg.entrypoint_member.clone())) };
+    // What an embed reads instead of the path it names: a package's page (E8.1m), or, for a name-only
+    // embed whose path does not exist, the file the host's name map gives (E8.1p).
+    let mut entry_of = |p: &str, written: &str| -> Res<Option<String>> {
+        let page = |q: &str| -> Res<Option<String>> {
+            Ok(open_package(q)?.map(|pkg| format!("{}/{}", q, pkg.entrypoint_member)))
+        };
+        if let Some(found) = page(p)? {
+            return Ok(Some(found));
+        }
+        if written.contains('/') || written.is_empty() {
+            return Ok(None);
+        }
+        let Some(mapped) = opts.link_names.get(written) else { return Ok(None) };
+        if read_any(p)?.is_some() {
+            return Ok(None);
+        }
+        let mapped = crate::paths::path_normalise("", mapped)?;
+        Ok(Some(page(&mapped)?.unwrap_or(mapped)))
+    };
     let ex = import_expand_with(&root_eval, &entry, &mut import_read, &mut entry_of, opts.imports)?;
     let originals = originals.into_inner();
 
@@ -599,7 +631,8 @@ pub fn compile(entry: &str, read: Read<'_>, inputs: &Yaml, snapshot: &[SVal], fx
         None
     };
     let conditions = conds.into_inner();
-    Ok(Compiled { markdown, metadata: effective, provenance: merged.provenance, calc: blocks, values, conditions })
+    let unresolved = unresolved.into_inner();
+    Ok(Compiled { markdown, metadata: effective, provenance: merged.provenance, calc: blocks, values, conditions, unresolved })
 }
 
 /// The entry file and its metadata layers (step 1 and the file part of step 2).

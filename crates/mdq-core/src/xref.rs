@@ -36,6 +36,41 @@ pub enum Target {
     Heading { ordinal: usize, text: String },
     /// The block with this ID.
     Block(String),
+    /// E8.1p: not found (the file, or the heading or block in it), kept as a link to the file because
+    /// the host asked for it (`RefOptions::keep_missing`); reported in `Unresolved`.
+    Missing,
+}
+
+/// E8.1p: how references are resolved beyond the spec's relative paths. The default changes nothing.
+pub struct RefOptions<'a> {
+    /// The host's name map for name-only references (`[[setup]]`): the file part as written (no `/`)
+    /// to a root-relative path. Asked only when the relative path does not exist. mdq never searches.
+    pub names: &'a dyn Fn(&str) -> Option<String>,
+    /// Keep a reference to a missing file, heading or block as a link (to the file it names) and
+    /// report it, instead of failing with MDQ_MISSING_IMPORT / MDQ_UNRESOLVED_REFERENCE.
+    pub keep_missing: bool,
+}
+
+impl Default for RefOptions<'_> {
+    fn default() -> Self {
+        RefOptions { names: &|_| None, keep_missing: false }
+    }
+}
+
+/// E8.1p: a reference that was kept although its target is missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unresolved {
+    /// Root-relative file the reference is written in.
+    pub path: String,
+    /// 1-based line and column of the `[[` in that file.
+    pub line: u32,
+    pub column: u32,
+    /// The reference as written between `[[` and `]]`, without its `|label`.
+    pub target: String,
+    /// Root-relative path of the file it names (where it would be; a name map's path if one matched).
+    pub file: String,
+    /// What is missing: "file", "heading" or "block".
+    pub missing: String,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +171,8 @@ pub fn mark_references(
     path: &str,
     read: &mut dyn FnMut(&str) -> Res<Option<String>>,
     table: &mut Vec<Reference>,
+    opts: &RefOptions,
+    unresolved: &mut Vec<Unresolved>,
 ) -> Res<String> {
     let c: Vec<char> = body.chars().collect();
     let (starts, ends) = line_bounds(&c);
@@ -165,32 +202,74 @@ pub fn mark_references(
             if file_part.is_empty() && fragment.is_none_or(|f| f.is_empty()) {
                 return Err(at(Diagnostic::new(Code::InvalidSyntax, "an empty reference [[...]]")));
             }
-            let target_path = if file_part.is_empty() {
+            let mut target_path = if file_part.is_empty() {
                 path.to_string()
             } else {
                 path_normalise(dir_of(path), file_part).map_err(at)?
             };
-            let text = read(&target_path)?.ok_or_else(|| {
-                at(Diagnostic::new(Code::MissingImport, "the referenced file does not exist"))
-            })?;
+            let mut text = read(&target_path)?;
+            // E8.1p: a name-only reference the host's name map knows (only when the path is not there).
+            if text.is_none() && !file_part.is_empty() && !file_part.contains('/') {
+                if let Some(mapped) = (opts.names)(file_part) {
+                    target_path = path_normalise("", &mapped).map_err(at)?;
+                    text = read(&target_path)?;
+                }
+            }
+            let li_line = body_line + li as u32;
+            let col = (off - starts[li] + 1) as u32;
+            let mut missing = |what: &str, why: Diagnostic, table: &mut Vec<Reference>, target_path: String| -> Res<()> {
+                if !opts.keep_missing {
+                    return Err(why);
+                }
+                let label = match &label {
+                    Some(l) => l.clone(),
+                    None => escape_inline(target_text.trim(), false)?,
+                };
+                if !unresolved.iter().any(|u| u.path == path && u.line == li_line && u.column == col) {
+                    unresolved.push(Unresolved {
+                        path: path.to_string(),
+                        line: li_line,
+                        column: col,
+                        target: target_text.trim().to_string(),
+                        file: target_path.clone(),
+                        missing: what.to_string(),
+                    });
+                }
+                let n = table.len();
+                table.push(Reference { path: target_path, target: Target::Missing, label });
+                edits.push((origin[st], origin[en - 1] + 1, format!("{OPEN}{n}{CLOSE}")));
+                Ok(())
+            };
+            let Some(text) = text else {
+                missing("file", at(Diagnostic::new(Code::MissingImport, "the referenced file does not exist")), table, target_path)?;
+                continue;
+            };
+            let what = if fragment.is_some_and(|f| f.starts_with('^')) { "block" } else { "heading" };
             let (target, default_label) = match fragment {
                 None | Some("") => (Target::File, escape_inline(file_part, false)?),
                 Some(frag) => {
                     let ix = index_of(&target_path, &text)?;
-                    let r = refs::resolve_in(&ix, frag).map_err(|d| {
-                        at(Diagnostic::new(Code::UnresolvedReference, d.message))
-                    })?;
+                    let r = match refs::resolve_in(&ix, frag) {
+                        Ok(r) => r,
+                        Err(d) => {
+                            missing(what, at(Diagnostic::new(Code::UnresolvedReference, d.message)), table, target_path)?;
+                            continue;
+                        }
+                    };
                     if let Some(id) = frag.strip_prefix('^') {
                         let _ = r;
                         (Target::Block(id.to_string()), escape_inline(id, false)?)
                     } else {
-                        let (ordinal, h) = ix
+                        let Some((ordinal, h)) = ix
                             .headings
                             .iter()
                             .enumerate()
                             .find(|(_, h)| h.start_line == r.start_line)
                             .map(|(k, h)| (k, h.clone()))
-                            .ok_or_else(|| at(Diagnostic::new(Code::UnresolvedReference, "no heading matches")))?;
+                        else {
+                            missing(what, at(Diagnostic::new(Code::UnresolvedReference, "no heading matches")), table, target_path)?;
+                            continue;
+                        };
                         let label = escape_inline(&h.text, false)?;
                         (Target::Heading { ordinal, text: h.text }, label)
                     }
@@ -320,6 +399,7 @@ fn destination(
         Target::Block(id) => blocks.iter().find(|b| b.id == *id && from(b.line)).map(|b| b.anchor.clone()),
         Target::Heading { text, .. } => heads.iter().find(|h| h.text == *text && from(h.line)).map(|h| h.slug.clone()),
         Target::File => heads.iter().find(|h| from(h.line)).map(|h| h.slug.clone()),
+        Target::Missing => None,
     };
     if let Some(a) = local {
         return Ok(format!("#{}", percent_encode_anchor(&a)));
@@ -328,7 +408,7 @@ fn destination(
     let file = rebase_link(&r.path, "", dir_of(entry))?;
     let file = if file.contains(['(', ')', ' ', '<', '>']) { format!("<{}>", file) } else { file };
     let anchor = match &r.target {
-        Target::File => None,
+        Target::File | Target::Missing => None,
         Target::Block(id) => Some(id.clone()),
         Target::Heading { ordinal, .. } => {
             let text = read(&r.path)?.ok_or_else(|| Diagnostic::new(Code::MissingImport, "the referenced file does not exist"))?;

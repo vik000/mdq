@@ -183,3 +183,22 @@ def test_both_options_together():
     r = compile_({"index.md": "[[setup]] and [[idea]]\n", "notes/setup.md": SETUP},
                  names={"setup": "notes/setup.md"}, missing_links="keep")
     assert "(notes/setup.md)" in r.markdown and [u.target for u in r.unresolved] == ["idea"]
+
+
+# --- evaluate takes the same options ---------------------------------------------------------------------------------
+
+def test_evaluate_keeps_missing_links_too():
+    ev = mdq.evaluate("index.md", mdq.MemoryFS({"index.md": "See [[gone.md]].\n\n```calc\nx = 2\n```\n"}),
+                      missing_links="keep")
+    assert [v.name for b in ev.calc for v in b.results] == ["x"]
+
+
+def test_evaluate_uses_the_name_map():
+    files = {"index.md": "![[setup]]\n", "notes/setup.md": "```calc\ny = 3\n```\n"}
+    ev = mdq.evaluate("index.md", mdq.MemoryFS(files), names={"setup": "notes/setup.md"})
+    assert [v.name for b in ev.calc for v in b.results] == ["y"]
+
+
+def test_evaluate_by_default_still_fails_on_a_missing_link():
+    with pytest.raises(mdq.MissingImportError):
+        mdq.evaluate("index.md", mdq.MemoryFS({"index.md": "See [[gone.md]].\n"}))

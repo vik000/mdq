@@ -331,6 +331,17 @@ def _blocks(raw: List[JsonDict]) -> Tuple[CalcBlock, ...]:
                  for b in raw)
 
 
+def _link_options(names: Any, missing_links: Any) -> JsonDict:
+    """E8.1p: the name map and the missing-links choice, checked."""
+    if missing_links not in ("error", "keep"):
+        raise ValueError("missing_links must be 'error' or 'keep'")
+    if names is not None:
+        if not isinstance(names, Mapping) or not all(isinstance(k, str) and isinstance(v, str) for k, v in names.items()):
+            raise TypeError("names must map str to str")
+        names = dict(names)
+    return {"names": names, "keep_missing_links": missing_links == "keep"}
+
+
 def unit_catalogue() -> UnitCatalogue:
     """The canonical unit catalogue this build evaluates with, and its version (also in `version_info()`).
     Hosts show units with it; the library never reads it from disk at run time."""
@@ -364,17 +375,11 @@ def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[M
     """
     if calc_blocks not in ("remove", "keep"):
         raise ValueError("calc_blocks must be 'remove' or 'keep'")
-    if missing_links not in ("error", "keep"):
-        raise ValueError("missing_links must be 'error' or 'keep'")
-    if names is not None:
-        if not isinstance(names, Mapping) or not all(isinstance(k, str) and isinstance(v, str) for k, v in names.items()):
-            raise TypeError("names must map str to str")
-        names = dict(names)
     if not isinstance(allow_plaintext, bool):
         raise TypeError("allow_plaintext must be a bool")
     r = _run(entry, fs, inputs, limits, _data(snapshot, observations, valuation, market, pins),
              profile=profile, keep_calc=calc_blocks == "keep", markdown=True, allow_plaintext=allow_plaintext,
-             names=names, keep_missing_links=missing_links == "keep")
+             **_link_options(names, missing_links))
     return Result(metadata=r["metadata"], provenance=tuple(map(tuple, r["provenance"])), calc=_blocks(r["calc"]),
                   values=_values(r["values"]), conditions=_conditions(r["conditions"]), markdown=r["markdown"],
                   unresolved=tuple(UnresolvedLink(**u) for u in r["unresolved"]))
@@ -383,9 +388,12 @@ def compile(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[M
 def evaluate(entry: Entry, fs: Optional[FileSystem] = None, *, inputs: Optional[Mapping[str, Any]] = None,
              limits: Optional[Mapping[str, int]] = None, snapshot: Optional[Sequence[JsonDict]] = None,
              observations: Optional[Sequence[Mapping[str, str]]] = None, valuation: Optional[str] = None,
-             market: Optional[str] = None, pins: Optional[Mapping[str, Mapping[str, str]]] = None) -> Evaluation:
-    """Like `compile`, but returns only the data (metadata, calc results, declared values, conditions); no Markdown."""
-    r = _run(entry, fs, inputs, limits, _data(snapshot, observations, valuation, market, pins), markdown=False)
+             market: Optional[str] = None, pins: Optional[Mapping[str, Mapping[str, str]]] = None,
+             names: Optional[Mapping[str, str]] = None, missing_links: str = "error") -> Evaluation:
+    """Like `compile`, but returns only the data (metadata, calc results, declared values, conditions); no Markdown.
+    `names` and `missing_links` as in `compile` (E8.1p), so a host gets the same answer from both."""
+    r = _run(entry, fs, inputs, limits, _data(snapshot, observations, valuation, market, pins), markdown=False,
+             **_link_options(names, missing_links))
     return Evaluation(r["metadata"], tuple(map(tuple, r["provenance"])), _blocks(r["calc"]), _values(r["values"]),
                       _conditions(r["conditions"]))
 

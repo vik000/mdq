@@ -15,6 +15,7 @@
 //!   `number / quantity` is always an error (no catalogue unit has an inverse dimension);
 //! * G16: any well-formed currency code is accepted; `money to OTHER` uses
 //!   the host's observations (`fx.rs`, E1.6): `amount * rate`, never inverted;
+//! * G65: `round n` keeps the type and unit, rounds half-even like every other step;
 //! * adding quantities converts the right operand to the left unit first
 //!   (spec 8.7), so that step and the addition each round once.
 
@@ -155,6 +156,15 @@ impl<'a> Scope<'a> {
             ExprKind::Convert { operand, unit, currency } => {
                 let v = self.eval(operand)?;
                 convert(&v, unit, *currency, e.line, e.col, self.fx, &self.used)
+            }
+            ExprKind::Round { operand, places } => {
+                let v = self.eval(operand)?;
+                let value = v.magnitude().round_places(*places).map_err(|d| at(d, e.line, e.col))?;
+                Ok(match v {
+                    Value::Decimal(_) => Value::Decimal(value),
+                    Value::Quantity { unit, .. } => Value::Quantity { value, unit },
+                    Value::Money { currency, .. } => Value::Money { value, currency },
+                })
             }
         }
     }

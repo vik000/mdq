@@ -25,6 +25,8 @@ pub const PRECISION: u32 = 28;
 pub const MAX_ADJUSTED_EXPONENT: i64 = 9_999;
 /// Policy (spec gap G4): longest accepted numeric literal, in bytes.
 pub const MAX_LITERAL_LEN: usize = 10_000;
+/// Most decimal places `round_places` accepts (calc `round n`); no result has more digits than this.
+pub const MAX_ROUND_PLACES: u32 = PRECISION;
 /// Largest precision `round_sig` accepts.
 pub const MAX_ROUND_PRECISION: u32 = 1_000;
 
@@ -48,6 +50,24 @@ fn digit_count(magnitude: &BigInt) -> i64 {
     magnitude.to_string().len() as i64
 }
 
+/// `mag / 10^drop` as an integer, rounded half-even (`drop` >= 1, `mag` >= 0).
+///
+/// `sticky` means "there is a non-zero fraction below the last digit of `mag`".
+fn drop_digits(mag: &BigInt, drop: i64, sticky: bool) -> Res<BigInt> {
+    let divisor = pow10(drop)?;
+    let q = mag / &divisor; // the digits we keep
+    let rem = mag % &divisor; // the digits we discard
+    let half = pow10(drop - 1)? * BigInt::from(5u32);
+    let round_up = match rem.cmp(&half) {
+        Ordering::Greater => true,
+        Ordering::Less => false,
+        // Exactly half: a real tie goes to the even neighbour, but if a hidden
+        // non-zero fraction exists, the value is really above half.
+        Ordering::Equal => sticky || !(&q % BigInt::from(2u32)).is_zero(),
+    };
+    Ok(if round_up { q + BigInt::from(1u32) } else { q })
+}
+
 /// Round `(mag + fraction) * 10^-scale` to `prec` significant digits, half-even.
 ///
 /// `mag` must be non-negative. `sticky` means "there is a non-zero fraction
@@ -61,27 +81,12 @@ fn round_magnitude(mag: BigInt, scale: i64, sticky: bool, prec: u32) -> Res<(Big
         return Ok((mag, scale)); // nothing to round
     }
     let drop = digits - prec; // how many trailing digits we discard
-    let divisor = pow10(drop)?;
-    let mut q = &mag / &divisor; // the digits we keep
-    let rem = &mag % &divisor; // the digits we discard
-    let half = pow10(drop - 1)? * BigInt::from(5u32);
-
-    let round_up = match rem.cmp(&half) {
-        Ordering::Greater => true,
-        Ordering::Less => false,
-        // Exactly half: a real tie goes to the even neighbour, but if a hidden
-        // non-zero fraction exists, the value is really above half.
-        Ordering::Equal => sticky || !(&q % BigInt::from(2u32)).is_zero(),
-    };
-
+    let mut q = drop_digits(&mag, drop, sticky)?;
     let mut new_scale = scale - drop;
-    if round_up {
-        q = q + BigInt::from(1u32);
-        if digit_count(&q) > prec {
-            // 999..9 rounded up became 1000..0 (one digit too many): shrink.
-            q = q / BigInt::from(10u32);
-            new_scale -= 1;
-        }
+    if digit_count(&q) > prec {
+        // 999..9 rounded up became 1000..0 (one digit too many): shrink.
+        q = q / BigInt::from(10u32);
+        new_scale -= 1;
     }
     Ok((q, new_scale))
 }
@@ -240,6 +245,21 @@ impl Decimal {
         Decimal::finish(self.mant.abs(), self.scale, self.is_negative(), false, prec)
     }
 
+    /// Round to `places` digits after the decimal point (half-even): the calc
+    /// `round` (spec 8.7). A value that has no more digits than that is unchanged.
+    pub fn round_places(&self, places: u32) -> Res<Decimal> {
+        if places > MAX_ROUND_PLACES {
+            return Err(calc_err(format!("decimal places must be 0..={MAX_ROUND_PLACES}")));
+        }
+        let places = i64::from(places);
+        if self.scale <= places {
+            return Ok(self.clone());
+        }
+        let kept = drop_digits(&self.mant.abs(), self.scale - places, false)?;
+        let mant = if self.is_negative() { -kept } else { kept };
+        Decimal { mant, scale: places }.checked()
+    }
+
     /// Canonical text: no exponent, no trailing fractional zeros, `-0` -> `0`.
     pub fn to_canonical(&self) -> String {
         if self.mant.is_zero() {
@@ -293,6 +313,10 @@ pub fn div_str(a: &str, b: &str) -> Res<String> {
 
 pub fn neg_str(a: &str) -> Res<String> {
     Ok(Decimal::parse(a)?.neg().to_canonical())
+}
+
+pub fn round_places_str(a: &str, places: u32) -> Res<String> {
+    Ok(Decimal::parse(a)?.round_places(places)?.to_canonical())
 }
 
 pub fn round_sig_str(a: &str, prec: u32) -> Res<String> {

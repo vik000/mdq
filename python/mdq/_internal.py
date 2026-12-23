@@ -18,6 +18,7 @@ dec_sub = _i.dec_sub
 dec_mul = _i.dec_mul
 dec_div = _i.dec_div
 dec_neg = _i.dec_neg
+dec_round_places = _i.dec_round_places
 dec_round_sig = _i.dec_round_sig
 dec_precision = _i.dec_precision
 

@@ -9,12 +9,13 @@ S-expression format (shared with `sexpr()` below, used on the parser output):
   number 12 -> 12          quantity -> [12 km]        ident -> x
   unary     -> (neg x) / (pos x)      percent -> (% x)
   binary    -> (+ a b)                convert -> (to x km)
+  round     -> (round x 2)
 """
 from hypothesis import strategies as st
 
 from oracles.lexer_gen import CURRENCIES, UNIT_SYMBOLS, idents, numbers
 
-# Levels: to=0, sum=1, product=2, unary=3, postfix=4, atom=5
+# Levels: to=0, round=0, sum=1, product=2, unary=3, postfix=4, atom=5
 _ws = st.text(" \t", min_size=1, max_size=2)
 _opt_ws = st.text(" \t", min_size=0, max_size=2)
 _units = st.sampled_from(UNIT_SYMBOLS + CURRENCIES)
@@ -37,6 +38,8 @@ def sexpr(node):
         return f"({node['op']} {sexpr(node['lhs'])} {sexpr(node['rhs'])})"
     if k == "convert":
         return f"(to {sexpr(node['operand'])} {node['unit']})"
+    if k == "round":
+        return f"(round {sexpr(node['operand'])} {node['places']})"
     raise AssertionError(k)
 
 
@@ -56,6 +59,8 @@ def ast_sexpr(a):
         return f"({a[1]} {ast_sexpr(a[2])} {ast_sexpr(a[3])})"
     if t == "to":
         return f"(to {ast_sexpr(a[1])} {a[2]})"
+    if t == "round":
+        return f"(round {ast_sexpr(a[1])} {a[2]})"
     raise AssertionError(t)
 
 
@@ -73,6 +78,7 @@ def _tree(decimal_only=False):
         options = [
             st.builds(lambda o, c: ("un", o, c), st.sampled_from("+-"), children),
             st.builds(lambda c: ("pct", c), children),
+            st.builds(lambda c, n: ("round", c, n), children, st.integers(0, 28)),
             st.builds(lambda o, l, r: ("bin", o, l, r), st.sampled_from("+-*/"), children, children),
         ]
         if not decimal_only:
@@ -118,6 +124,10 @@ def _render(draw, a):
     if t == "to":
         c, _ = child(a[1], 1)
         return c + draw(_ws) + "to" + draw(_ws) + a[2], 0
+    if t == "round":
+        # after a sum or a conversion (level 0), but never after another `round`
+        c, _ = child(a[1], 1 if a[1][0] == "round" else 0)
+        return c + draw(_ws) + "round" + draw(_ws) + str(a[2]), 0
     raise AssertionError(t)
 
 

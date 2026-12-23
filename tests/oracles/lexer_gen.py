@@ -37,7 +37,7 @@ numbers = st.one_of(
 _generated_idents = st.builds(
     lambda a, b: a + b, st.sampled_from(_LETTERS),
     st.text(_LETTERS + "0123456789_", max_size=6),
-).filter(lambda w: w != "to")
+).filter(lambda w: w not in ("to", "round"))
 _unitlike_idents = st.sampled_from([s for s in UNIT_SYMBOLS if s.isidentifier()] + CURRENCIES)
 idents = st.one_of(_generated_idents, _unitlike_idents)
 

@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! assignment = identifier "=" expression newline
-//! expression = sum [ "to" unit ]          (conversion binds weakest)
+//! expression = sum [ "to" unit ] [ "round" places ]   (both bind weakest)
 //! sum        = product { ("+"|"-") product }
 //! product    = unary { ("*"|"/") unary }
 //! unary      = { "+" | "-" } postfix
@@ -18,6 +18,8 @@
 //! Decisions where the spec is silent or ambiguous (see docs/TEST_PLAN.md):
 //! * `x%` and `(expr)%` parse; the evaluator must then require a dimensionless
 //!   operand (G7). `%` after a number WITH a unit (`2 kg%`) is a syntax error;
+//! * `round` takes a whole number written in digits, never an expression, and
+//!   comes after `to` (G65);
 //! * nesting is limited (G18) so hostile input cannot overflow the stack:
 //!   at most `MAX_NESTING` open parentheses/unary signs, and an expression
 //!   tree at most `MAX_DEPTH` deep (`MDQ_RESOURCE_LIMIT`).
@@ -25,6 +27,7 @@
 use std::collections::HashMap;
 
 use crate::calc::lexer::{tokenize, Token, TokenKind};
+use crate::decimal::MAX_ROUND_PLACES;
 use crate::diag::{Code, Diagnostic};
 
 type Res<T> = Result<T, Diagnostic>;
@@ -81,10 +84,12 @@ pub enum ExprKind {
     Binary { op: BinOp, lhs: Box<Expr>, rhs: Box<Expr> },
     /// `operand to unit`.
     Convert { operand: Box<Expr>, unit: String, currency: bool },
+    /// `operand round places`.
+    Round { operand: Box<Expr>, places: u32 },
 }
 
 /// An expression node. `line`/`col` point at the token that best locates
-/// errors: the number/name, the unary sign, the `%`, the binary operator, or `to`.
+/// errors: the number/name, the unary sign, the `%`, the binary operator, `to` or `round`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -101,6 +106,7 @@ impl Expr {
             ExprKind::Unary { operand, .. } => operand.depth,
             ExprKind::Percent(operand) => operand.depth,
             ExprKind::Convert { operand, .. } => operand.depth,
+            ExprKind::Round { operand, .. } => operand.depth,
             ExprKind::Binary { lhs, rhs, .. } => lhs.depth.max(rhs.depth),
         };
         let depth = child_depth + 1;
@@ -141,6 +147,7 @@ fn describe(t: &Token) -> String {
         TokenKind::Unit => format!("unit `{}`", t.text),
         TokenKind::Currency => format!("currency `{}`", t.text),
         TokenKind::To => "`to`".to_string(),
+        TokenKind::Round => "`round`".to_string(),
         _ => format!("`{}`", t.text),
     }
 }
@@ -260,8 +267,42 @@ impl Parser {
         } else {
             operand
         };
+        let result = if self.peek_kind() == TokenKind::Round { self.parse_round(result)? } else { result };
         self.leave();
         Ok(result)
+    }
+
+    /// `round places` after a finished sum or conversion; the current token is `round`.
+    fn parse_round(&mut self, operand: Expr) -> Res<Expr> {
+        let round_tok = self.next();
+        let places_tok = self.peek().clone();
+        let bad = |found: String| {
+            perr(
+                &places_tok,
+                format!("expected a whole number of decimal places (0 to {MAX_ROUND_PLACES}) after `round`, found {found}"),
+            )
+        };
+        if places_tok.kind != TokenKind::Number {
+            return Err(bad(describe(&places_tok)));
+        }
+        // `parse::<u32>` refuses `1.5` and numbers too big for a u32; the filter
+        // refuses the rest, so `places` is always in range.
+        let places = places_tok
+            .text
+            .parse::<u32>()
+            .ok()
+            .filter(|n| *n <= MAX_ROUND_PLACES)
+            .ok_or_else(|| bad(places_tok.text.clone()))?;
+        self.next();
+        let after = self.peek().clone();
+        match after.kind {
+            TokenKind::To => return Err(perr(&after, "`to` comes before `round`: write `value to unit round places`")),
+            TokenKind::Round => {
+                return Err(perr(&after, "`round` cannot be applied twice; use parentheses or a second assignment"))
+            }
+            _ => {}
+        }
+        Expr::new(ExprKind::Round { operand: Box::new(operand), places }, round_tok.line, round_tok.col)
     }
 
     fn parse_sum(&mut self) -> Res<Expr> {

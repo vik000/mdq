@@ -5,6 +5,9 @@
 //!
 //! Decisions taken here where the grammar is silent (logged in docs/TEST_PLAN.md):
 //! * `to` is a reserved word and can never be an identifier;
+//! * `round` is a keyword only right after an operand, where a name was never
+//!   allowed. Anywhere else it is an ordinary identifier, so a variable called
+//!   `round` keeps working (`x = round round 2` rounds it);
 //! * a number must be followed by whitespace or an operator, so `12miles`,
 //!   `1e3`, `2x`, `1_000`, `1.` and `1.2.3` are all lexer errors;
 //! * a unit is only recognised in *unit position*: after a number, or after `to`.
@@ -27,6 +30,7 @@ pub enum TokenKind {
     Unit,
     Currency,
     To,
+    Round,
     Plus,
     Minus,
     Star,
@@ -46,6 +50,7 @@ impl TokenKind {
             TokenKind::Unit => "unit",
             TokenKind::Currency => "currency",
             TokenKind::To => "to",
+            TokenKind::Round => "round",
             TokenKind::Plus => "plus",
             TokenKind::Minus => "minus",
             TokenKind::Star => "star",
@@ -74,6 +79,21 @@ fn err(message: impl Into<String>, line: u32, col: u32) -> Diagnostic {
 
 fn push(out: &mut Vec<Token>, kind: TokenKind, text: String, line: u32, col: u32) {
     out.push(Token { kind, text, line, col });
+}
+
+/// Does a token of this kind end an operand? (A `round` after it is the keyword.)
+fn ends_operand(kind: Option<TokenKind>) -> bool {
+    matches!(
+        kind,
+        Some(
+            TokenKind::Number
+                | TokenKind::Ident
+                | TokenKind::Unit
+                | TokenKind::Currency
+                | TokenKind::RParen
+                | TokenKind::Percent
+        )
+    )
 }
 
 fn is_word_char(c: char) -> bool {
@@ -125,6 +145,14 @@ fn lex_line(line: &str, line_no: u32, out: &mut Vec<Token>) -> Res<()> {
             continue;
         }
         let col = (i + 1) as u32;
+
+        // ---- the keyword `round`, right after an operand ----
+        if c == 'r' && ends_operand(prev) && take_word(&chars, i) == "round" {
+            push(out, TokenKind::Round, "round".to_string(), line_no, col);
+            i += 5;
+            prev = Some(TokenKind::Round);
+            continue;
+        }
 
         // ---- unit position: a letter right after a number or after `to` ----
         if c.is_ascii_alphabetic() && matches!(prev, Some(TokenKind::Number) | Some(TokenKind::To)) {

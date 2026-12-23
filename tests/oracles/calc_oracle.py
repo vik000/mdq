@@ -191,6 +191,11 @@ def evaluate(node, env=None):
         return mul_div(node["op"] == "/", l, r)
     if k == "convert":
         return convert_to(evaluate(node["operand"], env), node["unit"], node["currency"])
+    if k == "round":
+        v = evaluate(node["operand"], env)
+        # Python's exact Decimal -> Fraction, `round()` on a Fraction is half-even
+        scaled = round(F(v[1]) * 10 ** node["places"])
+        return (v[0], to_decimal(F(scaled, 10 ** node["places"])) if scaled else Decimal(0)) + v[2:]
     raise AssertionError(k)
 
 

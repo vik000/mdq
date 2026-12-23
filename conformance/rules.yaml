@@ -696,6 +696,20 @@ CALC-VEC-10:
     - "tests/unit/test_e1_f11_lexer.py::test_lexer_errors_have_code_line_and_column"
   fixtures: ["b-calc-vec-10"]
 
+CALC-VEC-11:
+  spec: "extended-markdown §8.9"
+  text: "test vector at 28-digit precision: x = 100 EUR / 3 round 2 -> 33.33 EUR"
+  tests:
+    - "tests/unit/test_e1_f18_round.py::test_values"
+  fixtures: ["b-calc-vec-11"]
+
+CALC-VEC-12:
+  spec: "extended-markdown §8.9"
+  text: "test vector at 28-digit precision: x = 2.5 round 0 -> 2"
+  tests:
+    - "tests/unit/test_e1_f18_round.py::test_ties_go_to_the_even_digit"
+  fixtures: ["b-calc-vec-12"]
+
 DET-RESULT:
   spec: "extended-markdown §9"
   text: "the compiled result MUST be deterministic for fixed inputs and configuration"

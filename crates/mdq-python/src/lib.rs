@@ -136,6 +136,11 @@ fn dec_neg(py: Python<'_>, a: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn dec_round_places(py: Python<'_>, a: &str, places: u32) -> PyResult<String> {
+    wrap(py, decimal::round_places_str(a, places))
+}
+
+#[pyfunction]
 fn dec_round_sig(py: Python<'_>, a: &str, prec: u32) -> PyResult<String> {
     wrap(py, decimal::round_sig_str(a, prec))
 }
@@ -246,6 +251,11 @@ fn expr_dict<'py>(py: Python<'py>, e: &Expr) -> PyResult<Bound<'py, PyDict>> {
             d.set_item("operand", expr_dict(py, operand)?)?;
             d.set_item("unit", unit.as_str())?;
             d.set_item("currency", *currency)?;
+        }
+        ExprKind::Round { operand, places } => {
+            d.set_item("kind", "round")?;
+            d.set_item("operand", expr_dict(py, operand)?)?;
+            d.set_item("places", *places)?;
         }
     }
     Ok(d)
@@ -2321,6 +2331,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     internal.add_function(wrap_pyfunction!(dec_mul, &internal)?)?;
     internal.add_function(wrap_pyfunction!(dec_div, &internal)?)?;
     internal.add_function(wrap_pyfunction!(dec_neg, &internal)?)?;
+    internal.add_function(wrap_pyfunction!(dec_round_places, &internal)?)?;
     internal.add_function(wrap_pyfunction!(dec_round_sig, &internal)?)?;
     internal.add_function(wrap_pyfunction!(dec_precision, &internal)?)?;
     internal.add_function(wrap_pyfunction!(unit_table, &internal)?)?;

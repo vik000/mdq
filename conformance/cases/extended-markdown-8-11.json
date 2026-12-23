@@ -167,6 +167,34 @@
   }
  },
  {
+  "id": "b-calc-vec-11",
+  "rules": [
+   "CALC-VEC-11"
+  ],
+  "spec": "extended-markdown §8.9",
+  "files": {
+   "main.md": "```calc\nx = 100 EUR / 3 round 2\n```\nv {{calc.x}}\n"
+  },
+  "entry": "main.md",
+  "expect": {
+   "output": "v 33.33 EUR\n"
+  }
+ },
+ {
+  "id": "b-calc-vec-12",
+  "rules": [
+   "CALC-VEC-12"
+  ],
+  "spec": "extended-markdown §8.9",
+  "files": {
+   "main.md": "```calc\nx = 2.5 round 0\n```\nv {{calc.x}}\n"
+  },
+  "entry": "main.md",
+  "expect": {
+   "output": "v 2\n"
+  }
+ },
+ {
   "id": "b-calc-no-python-import",
   "rules": [
    "CALC-NO-CODE-EVAL"

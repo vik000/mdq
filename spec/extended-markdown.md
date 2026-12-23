@@ -101,7 +101,7 @@ MDQ calculations are intentionally small: **assignment, decimal arithmetic, perc
 
 ### 8.1 Authoring
 
-A fenced `calc` block contains one assignment per non-empty line; full-line `#` comments are permitted. Identifiers match `[A-Za-z][A-Za-z0-9_]*`; an assignment may refer to earlier assignments in that block and to scalar variables from effective metadata. Assignments MUST be unique within the block. Supported operators are unary `+`/`-`, binary `+ - * /`, parentheses and a postfix percentage (`21%` means `0.21`). Arithmetic follows conventional precedence. No exponentiation, conditions, indexing, loops or arbitrary calls. Decimal arithmetic MUST use at least 28 significant digits with ROUND_HALF_EVEN by default; divide-by-zero is an error.
+A fenced `calc` block contains one assignment per non-empty line; full-line `#` comments are permitted. Identifiers match `[A-Za-z][A-Za-z0-9_]*`; an assignment may refer to earlier assignments in that block and to scalar variables from effective metadata. Assignments MUST be unique within the block. Supported operators are unary `+`/`-`, binary `+ - * /`, parentheses, a postfix percentage (`21%` means `0.21`) and rounding (`total / 3 round 2`, §8.7). Arithmetic follows conventional precedence. No exponentiation, conditions, indexing, loops or arbitrary calls. Decimal arithmetic MUST use at least 28 significant digits with ROUND_HALF_EVEN by default; divide-by-zero is an error.
 
 ```calc
 price = 120 EUR
@@ -148,7 +148,8 @@ The grammar below defines the entire `calc` 0.1 expression surface. Whitespace i
 ```ebnf
 block       = { blank | comment | assignment } ;
 assignment  = identifier, ws, "=", ws, expression, newline ;
-expression  = conversion ;
+expression  = rounding ;
+rounding    = conversion, [ ws1, "round", ws1, places ] ;
 conversion  = sum, [ ws1, "to", ws1, unit ] ;
 sum         = product, { ws, ("+" | "-"), ws, product } ;
 product     = unary, { ws, ("*" | "/"), ws, unary } ;
@@ -158,6 +159,7 @@ atom        = number, [ ws1, unit ] | identifier | "(", ws, expression, ws, ")" 
 identifier  = ASCII_LETTER, { ASCII_LETTER | DIGIT | "_" } ;
 number      = DIGIT, { DIGIT }, [ ".", DIGIT, { DIGIT } ]
             | ".", DIGIT, { DIGIT } ;
+places      = DIGIT, { DIGIT } ;   (* 0 to 28 *)
 unit        = a single longest-match token in the active unit catalogue
             | an ISO 4217 currency code ;
 ws          = { " " | TAB } ;
@@ -167,7 +169,7 @@ newline     = LF | CRLF | end-of-block ;
 
 A `calc` block MUST have zero or more assignments; an empty block is valid. Numeric literals are base-10 finite decimals; scientific notation, `NaN`, infinities and thousands separators are not supported in 0.1. Units containing `/` (such as `km/h`) are recognised by longest match when adjacent to a number or following `to`; this tokenisation takes precedence over division only at those unit positions. `12 km/h` is a quantity, while `12 / h` is invalid unless `h` is a defined variable. Parenthesised conversions such as `(distance to km) / 2` are valid. Chained conversions (`x to km to miles`) are invalid; use parentheses or a second assignment.
 
-`%` applies only to a numeric or parenthesised dimensionless atom, never a dimensioned quantity: `21%` and `(5 + 5)%` are valid; `2 kg%` is invalid. Percentage has higher precedence than unary signs; multiplication/division bind more tightly than addition/subtraction; conversion `to` binds more weakly than arithmetic. Operators at the same precedence associate left-to-right. `-2^2`, `2(3)` and `1 // 2` are invalid.
+`%` applies only to a numeric or parenthesised dimensionless atom, never a dimensioned quantity: `21%` and `(5 + 5)%` are valid; `2 kg%` is invalid. Percentage has higher precedence than unary signs; multiplication/division bind more tightly than addition/subtraction; conversion `to` binds more weakly than arithmetic, and `round` more weakly than `to` (`a + b to km round 1` rounds the converted sum). A second `round`, or a `to` after `round`, is invalid without parentheses. `round` is a keyword only directly after an operand; elsewhere it is an ordinary identifier. Operators at the same precedence associate left-to-right. `-2^2`, `2(3)` and `1 // 2` are invalid.
 
 ### 8.6 Names, scopes, evaluation and output (normative)
 
@@ -177,7 +179,7 @@ Identifiers are ASCII and case-sensitive. Each block has its own scope. A refere
 
 ### 8.7 Arithmetic and dimensional rules (normative)
 
-Addition/subtraction require matching dimensions. Compatible quantities are converted to the LEFT operand's unit before calculation. A bare number is dimensionless; adding it to a dimensioned quantity is invalid. Multiplying or dividing quantities combines/subtracts dimension exponents; dimensionless multiplication/division preserves the other operand's unit. The core 0.1 grammar supports products and ratios of quantities internally, but conversion `to` requires a catalogue target with the SAME resulting dimension; it MUST reject conversions to an unrelated dimension. Division by zero is always an error. Results MUST be computed with at least 28 decimal significant digits and round-half-even when precision is exhausted; implementations MUST expose the configured precision, and fixed-input conformance fixtures MUST specify it.
+Addition/subtraction require matching dimensions. Compatible quantities are converted to the LEFT operand's unit before calculation. A bare number is dimensionless; adding it to a dimensioned quantity is invalid. Multiplying or dividing quantities combines/subtracts dimension exponents; dimensionless multiplication/division preserves the other operand's unit. The core 0.1 grammar supports products and ratios of quantities internally, but conversion `to` requires a catalogue target with the SAME resulting dimension; it MUST reject conversions to an unrelated dimension. Division by zero is always an error. `x round n` rounds the value of `x` to `n` decimal places (`n` is a literal whole number, 0 to 28), round-half-even, in the unit or currency it is in, and keeps its type; a value with no more than `n` places is unchanged, and no trailing zeroes are added. Later uses of the result see the rounded value. Nothing is rounded to decimal places unless `round` is written. Results MUST be computed with at least 28 decimal significant digits and round-half-even when precision is exhausted; implementations MUST expose the configured precision, and fixed-input conformance fixtures MUST specify it.
 
 Absolute temperatures (`degC`, `degF`, `K`) use affine conversion and MUST NOT be multiplied or divided, added together, or used as a factor in a compound unit. Subtracting two absolute temperatures produces a temperature DIFFERENCE in kelvin increments (display unit `deltaK`); adding or subtracting a temperature difference to/from an absolute temperature is reserved for a later revision and MUST fail in 0.1. Temperature differences MAY be multiplied by dimensionless numbers. Celsius/Fahrenheit absolute conversion uses the exact formulae in the unit catalogue. Percentages are dimensionless factors. Money multiplied/divided by a dimensionless scalar retains its currency; money-to-money division is allowed only for the same currency and yields a dimensionless ratio; money plus/minus money requires the same currency (explicit `to` for conversion). Multiplying two money amounts or money by a physical quantity is invalid in 0.1; `price * shares` is valid when shares is dimensionless.
 
@@ -197,6 +199,8 @@ Invalid syntax, duplicate or forward identifiers, unsupported operators, invalid
 | `x = 120 * 21%` | `25.2` |
 | `x = 12 miles to km` | `19.312128 km` |
 | `x = 32 degF to degC` | `0 degC` |
+| `x = 100 EUR / 3 round 2` | `33.33 EUR` |
+| `x = 2.5 round 0` | `2` |
 | `x = 10 / 0` | `MDQ_CALC_ERROR` |
 | `x = 2 kg + 3 m` | `MDQ_CALC_ERROR` |
 | `x = 1 + 2; y = 3` | `MDQ_CALC_ERROR` |

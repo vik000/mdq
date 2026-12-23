@@ -207,6 +207,7 @@ def body() -> str:
                '<tr><td>operators, unary, grouping</td><td><code>+ - * /</code>, <code>-x</code>, <code>(2 + 3) * 4</code></td></tr>'
                '<tr><td>percentage (dimensionless operands)</td><td><code>21%</code> means 0.21</td></tr>'
                '<tr><td>quantity, conversion</td><td><code>12 miles</code>, <code>72 degF to degC</code></td></tr>'
+               '<tr><td>rounding to decimal places (half-even)</td><td><code>total / 3 round 2</code></td></tr>'
                '<tr><td>money (ISO-style code)</td><td><code>120 EUR</code>; <code>to USD</code> needs an observation</td></tr>'
                '<tr><td>full-line comment</td><td><code># note</code></td></tr>'
                '<tr><td>names</td><td>earlier lines of the block, then numeric entries under <code>variables:</code> (and inputs)</td></tr>'
